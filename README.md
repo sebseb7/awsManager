@@ -1,11 +1,11 @@
 # AWS Domain Manager
 
-[![CI Build](https://github.com/sebseb7/awsDomainManager/actions/workflows/ci.yml/badge.svg)](https://github.com/sebseb7/awsDomainManager/actions/workflows/ci.yml)
-[![Release Desktop App](https://github.com/sebseb7/awsDomainManager/actions/workflows/release.yml/badge.svg)](https://github.com/sebseb7/awsDomainManager/actions/workflows/release.yml)
+[![CI Build](https://github.com/sebseb7/awsManager/actions/workflows/ci.yml/badge.svg)](https://github.com/sebseb7/awsManager/actions/workflows/ci.yml)
+[![Release Desktop App](https://github.com/sebseb7/awsManager/actions/workflows/release.yml/badge.svg)](https://github.com/sebseb7/awsManager/actions/workflows/release.yml)
 
-**Download Desktop App (v2.5.0):**
-- **macOS (Apple Silicon `.dmg`):** [AWS Domain Manager_2.5.0_aarch64.dmg](https://github.com/sebseb7/awsDomainManager/releases/download/v2.5.0/AWS.Domain.Manager_2.5.0_aarch64.dmg)
-- **Windows (x64 `.exe`):** [AWS Domain Manager_2.5.0_x64-setup.exe](https://github.com/sebseb7/awsDomainManager/releases/download/v2.5.0/AWS.Domain.Manager_2.5.0_x64-setup.exe)
+**Download Desktop App (v2.5.1):**
+- **macOS (Apple Silicon `.dmg`):** [AWS Domain Manager_2.5.1_aarch64.dmg](https://github.com/sebseb7/awsManager/releases/download/v2.5.1/AWS.Domain.Manager_2.5.1_aarch64.dmg)
+- **Windows (x64 `.exe`):** [AWS Domain Manager_2.5.1_x64-setup.exe](https://github.com/sebseb7/awsManager/releases/download/v2.5.1/AWS.Domain.Manager_2.5.1_x64-setup.exe)
 
 A terminal-based and native desktop UI tool for managing AWS Route53, EC2 Instances & Elastic IPs (with Reboot Lock protection), EC2 Security Groups, S3 Buckets (with scoped IAM key management), Amazon SES Identities (domains & email addresses), and AWS credential profiles across multiple accounts.
 
@@ -49,11 +49,23 @@ A terminal-based and native desktop UI tool for managing AWS Route53, EC2 Instan
 
 ### Desktop App (Tauri v2)
 
-Download the pre-built macOS (`.dmg`) or Windows (`.exe`) installer from [GitHub Releases](https://github.com/sebseb7/awsDomainManager/releases), or run locally from source:
+Download the pre-built macOS (`.dmg`) or Windows (`.exe`) installer from [GitHub Releases](https://github.com/sebseb7/awsManager/releases), or run locally from source:
 
 ```bash
 cd desktop && npm install && npm run tauri dev
 ```
+
+#### Verify Build Provenance
+
+Every release binary built from `v2.5.1` onward includes a Sigstore-backed [GitHub Artifact Attestation](https://github.com/sebseb7/awsManager/attestations) cryptographically binding its SHA-256 digest to the exact commit SHA and `.github/workflows/release.yml` workflow run. To prove a downloaded installer was not modified or replaced after being built by GitHub Actions, verify it with the [GitHub CLI](https://cli.github.com/):
+
+```bash
+gh attestation verify <downloaded-file> \
+  --repo sebseb7/awsManager \
+  --signer-workflow sebseb7/awsManager/.github/workflows/release.yml
+```
+
+Add `--source-ref refs/tags/v2.5.1` to also pin verification to a specific release tag.
 
 ### Terminal UI (CLI)
 

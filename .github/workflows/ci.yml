@@ -16,6 +16,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
+  SCCACHE_IDLE_TIMEOUT: '0'
 
 jobs:
   build-js:
@@ -93,9 +94,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform:
-          - macos-latest
-          - windows-latest
+        include:
+          - platform: macos-latest
+            cargo_jobs: 2
+          - platform: windows-latest
+            cargo_jobs: 4
 
     runs-on: ${{ matrix.platform }}
     steps:
@@ -156,6 +159,7 @@ jobs:
         env:
           SCCACHE_DIR: ${{ runner.temp }}/sccache-cache
           SCCACHE_CACHE_SIZE: '5G'
+          SCCACHE_IDLE_TIMEOUT: '0'
 
       - name: Cache Rust target artifacts
         uses: Swatinem/rust-cache@v2
@@ -170,6 +174,8 @@ jobs:
         env:
           RUSTC_WRAPPER: sccache
           SCCACHE_DIR: ${{ runner.temp }}/sccache-cache
+          SCCACHE_IDLE_TIMEOUT: '0'
+          CARGO_BUILD_JOBS: ${{ matrix.cargo_jobs }}
           MACOSX_DEPLOYMENT_TARGET: '10.13'
         run: cargo build --release --features tauri/custom-protocol --manifest-path desktop/src-tauri/Cargo.toml
 
