@@ -200,7 +200,7 @@ export function App() {
           </div>
           <div>
             <div className="brand-title">AWS Domain Manager</div>
-            <div className="brand-sub">Desktop v2.5.1</div>
+            <div className="brand-sub">Desktop v2.5.2</div>
           </div>
         </div>
 

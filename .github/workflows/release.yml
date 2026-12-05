@@ -25,6 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       desktop_tree_hash: ${{ steps.desktop-tree.outputs.hash }}
+      release_id: ${{ steps.create-draft-release.outputs.id }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -84,6 +85,43 @@ jobs:
           name: desktop-dist
           path: desktop/dist
           retention-days: 1
+
+      - name: Create or reuse draft release
+        id: create-draft-release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_BODY: |
+            ## AWS Domain Manager Desktop ${{ github.ref_name }} (Tauri v2)
+
+            Native desktop application for managing AWS Route53 DNS records, EC2 Instances & Elastic IPs (with instance state, public/private/Elastic IPs, start/stop/reboot, persistent Reboot Lock protection, Elastic IP allocation/association, Reverse DNS PTR management, and automatic PTR clearing on Elastic IP release), EC2 Security Group inbound rules, S3 buckets & objects (with scoped IAM user creation, key revoke/recreate, multiple read keys & single write key, and QR code export), Amazon SES identities (domains & email addresses with Route53 DKIM/DMARC/inbound MX publishing, email verification resend, per-email SMTP sender keys with QR code export, and integrated SMTP send tester), and 6-digit PIN-encrypted AWS credential profiles (with salted PBKDF2-HMAC-SHA256 PIN hash verification on every launch).
+
+            ### Downloads
+            - **macOS (Apple Silicon):** `.dmg` disk image
+            - **Windows (x64):** `.exe` NSIS installer
+
+            ### Verify Build Provenance
+            Verify that a downloaded binary was built by this repository's release workflow:
+            ```bash
+            gh attestation verify <downloaded-file> \
+              --repo ${{ github.repository }} \
+              --signer-workflow ${{ github.repository }}/.github/workflows/release.yml
+            ```
+        shell: bash
+        run: |
+          RELEASE_ID=$(gh api "repos/${{ github.repository }}/releases?per_page=100" --jq ".[] | select(.draft == true and .tag_name == \"${{ github.ref_name }}\") | .id" | head -n 1 || true)
+          if [ -z "$RELEASE_ID" ]; then
+            RELEASE_ID=$(gh api "repos/${{ github.repository }}/releases" \
+              -X POST \
+              -f tag_name="${{ github.ref_name }}" \
+              -f target_commitish="${{ github.sha }}" \
+              -f name="AWS Domain Manager ${{ github.ref_name }}" \
+              -f body="$RELEASE_BODY" \
+              -F draft=true \
+              -F prerelease=false \
+              --jq '.id')
+          fi
+          echo "Using draft release ID: $RELEASE_ID"
+          echo "id=$RELEASE_ID" >> "$GITHUB_OUTPUT"
 
   publish-tauri:
     needs: build-frontend
@@ -192,25 +230,9 @@ jobs:
           MACOSX_DEPLOYMENT_TARGET: '10.13'
         with:
           projectPath: desktop
+          releaseId: ${{ needs.build-frontend.outputs.release_id }}
           tagName: ${{ github.ref_name }}
-          releaseName: 'AWS Domain Manager ${{ github.ref_name }}'
-          releaseBody: |
-            ## AWS Domain Manager Desktop ${{ github.ref_name }} (Tauri v2)
-
-            Native desktop application for managing AWS Route53 DNS records, EC2 Instances & Elastic IPs (with instance state, public/private/Elastic IPs, start/stop/reboot, persistent Reboot Lock protection, Elastic IP allocation/association, Reverse DNS PTR management, and automatic PTR clearing on Elastic IP release), EC2 Security Group inbound rules, S3 buckets & objects (with scoped IAM user creation, key revoke/recreate, multiple read keys & single write key, and QR code export), Amazon SES identities (domains & email addresses with Route53 DKIM/DMARC/inbound MX publishing, email verification resend, per-email SMTP sender keys with QR code export, and integrated SMTP send tester), and 6-digit PIN-encrypted AWS credential profiles (with salted PBKDF2-HMAC-SHA256 PIN hash verification on every launch).
-
-            ### Downloads
-            - **macOS (Apple Silicon):** `.dmg` disk image
-            - **Windows (x64):** `.exe` NSIS installer
-
-            ### Verify Build Provenance
-            Verify that a downloaded binary was built by this repository's release workflow:
-            ```bash
-            gh attestation verify <downloaded-file> \
-              --repo ${{ github.repository }} \
-              --signer-workflow ${{ github.repository }}/.github/workflows/release.yml
-            ```
-          releaseDraft: false
+          releaseDraft: true
           prerelease: false
           args: --config src-tauri/tauri.ci.conf.json --bundles ${{ matrix.bundles }}
 
@@ -227,3 +249,21 @@ jobs:
         run: |
           sccache --show-stats || true
           sccache --stop-server || true
+
+  publish-release:
+    name: Publish Release
+    needs:
+      - build-frontend
+      - publish-tauri
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish draft release (locks immutable release after all assets are uploaded)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          gh api "repos/${{ github.repository }}/releases/${{ needs.build-frontend.outputs.release_id }}" \
+            -X PATCH \
+            -F draft=false

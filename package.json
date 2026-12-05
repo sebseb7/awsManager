@@ -1,6 +1,6 @@
 {
   "name": "awsdomainmanager",
-  "version": "2.5.1",
+  "version": "2.5.2",
   "description": "CLI tool for managing AWS Route 53 records across multiple accounts",
   "main": "dist/cli.cjs",
   "type": "module",
