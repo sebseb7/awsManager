@@ -333,8 +333,8 @@ const SesScreen = ({
         <Box marginTop={1}>
           <Text dimColor>
             {sesIdentities.length > 0
-              ? '↑/↓ | k keys | r resend | p publish R53 | m publish MX | v/Enter DNS | a add | d del | Esc'
-              : 'Press a to add a domain or email identity, or Esc to go back'}
+              ? '↑/↓ | e receiving | k keys | r resend | p publish R53 | m publish MX | v/Enter DNS | a add | d del | Esc'
+              : 'Press a to add an identity, e for Email Receiving (S3 rules), or Esc to go back'}
           </Text>
         </Box>
       )}

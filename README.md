@@ -25,9 +25,9 @@ A terminal-based and native desktop UI tool for managing AWS Route53, EC2 Instan
 | :---: | :---: |
 | ![Desktop S3 QR Credentials](docs/desktop-s3-qr.png) | ![Desktop Amazon SES](docs/desktop-ses.png) |
 
-| AWS Accounts & Minimum IAM Permissions Guide |
-| :---: |
-| ![Desktop Accounts](docs/desktop-accounts.png) |
+| Amazon SES Email Receiving (S3 Rules) | AWS Accounts & Minimum IAM Permissions Guide |
+| :---: | :---: |
+| ![Desktop Amazon SES Email Receiving](docs/desktop-ses-receiving.png) | ![Desktop Accounts](docs/desktop-accounts.png) |
 
 ### Terminal UI (TUI)
 
@@ -39,9 +39,9 @@ A terminal-based and native desktop UI tool for managing AWS Route53, EC2 Instan
 | :---: | :---: |
 | ![TUI S3 IAM Keys](docs/tui-s3-keys.png) | ![TUI S3 QR Credentials](docs/tui-s3-qr.png) |
 
-| Amazon SES Identities |
-| :---: |
-| ![TUI Amazon SES](docs/tui-ses.png) |
+| Amazon SES Identities | Amazon SES Email Receiving (S3 Rules) |
+| :---: | :---: |
+| ![TUI Amazon SES](docs/tui-ses.png) | ![TUI Amazon SES Email Receiving](docs/tui-ses-receiving.png) |
 
 > Screenshots are generated automatically with dummy data by running `npm test` (Playwright + Ink).
 
@@ -87,6 +87,7 @@ npm i . && npm run build && npm run start
   - Offers optional region-aware SES inbound `MX` (`10 inbound-smtp.<region>.amazonaws.com`) publishing for domains (with overwrite warning if an existing MX record is present)
   - Highlights unverified email identities with an **Action required** inbox verification banner and one-click **Resend** verification email action
   - Manages multiple per-email **SMTP Sender Keys** (`AmazonSesSendingAccess` IAM users under `/ses-smtp-users/`, scoped to `ses:FromAddress`) with SigV4-derived SMTP passwords, rotation, revocation, and an integrated **SMTP Send Tester** (`lettre` in Desktop, `nodemailer` in TUI)
+  - **Email Receiving (Receipt Rule Sets & S3 Delivery Rules)**: Manage SES v1 receipt rule sets (create, activate, switch, delete inactive sets) and ordered S3 delivery receipt rules (rule status enable/disable, TLS policy `Optional`/`Required`, spam & virus scanning, recipient domain/address conditions, S3 bucket & object key prefix, optional KMS encryption with default `alias/aws/ses` ARN resolution, optional IAM Role & SNS topic, rule reordering, and one-click `AllowSESPuts` S3 bucket policy provisioning)
 - **AWS Account Management & 6-Digit PIN-Encrypted Auth Vault** — Add, edit, and remove AWS credential profiles directly from the tool, with an interactive **Minimum IAM Permissions** policy generator:
   - **PIN-Only Encrypted Storage**: Auth data is stored exclusively encrypted in `~/.awsmanager/auth.enc.json` (never in plaintext on disk; existing `~/.aws-domain-manager/auth.enc.json` vaults are migrated automatically)
   - **Salted PIN Hash Verification**: When the first account is created, the app prompts for a **6-digit PIN**, generates a random 16-byte cryptographic salt, stores a salted PBKDF2-HMAC-SHA256 verification hash (`pinHash`) to immediately verify whether an entered PIN is correct, and asks for that 6-digit PIN on every launch of the app
@@ -119,8 +120,9 @@ Resource Selection
   │
   ├── Amazon SES Identities
   │     ├── Select account
-  │     ├── View/add/delete domains & emails (a add, v/Enter DNS, p publish DKIM/DMARC, m publish MX, r resend verification, k SMTP keys, d delete)
-  │     └── Manage per-email SMTP Sender Keys (a/n add key, t SMTP send tester, r recreate, d revoke)
+  │     ├── View/add/delete domains & emails (a add, v/Enter DNS, p publish DKIM/DMARC, m publish MX, r resend verification, k SMTP keys, e email receiving, d delete)
+  │     ├── Manage per-email SMTP Sender Keys (a/n add key, t SMTP send tester, r recreate, d revoke)
+  │     └── Manage Email Receiving S3 Rules (a add rule, e/Enter edit, t toggle, [/] reorder, b S3 policy, s switch set, c new set, x activate set, d delete)
   │
   └── Manage AWS Accounts
         └── View/add/edit/remove AWS profiles (a to add, e/Enter to edit, d to remove)
@@ -128,28 +130,31 @@ Resource Selection
 
 ### Key Bindings
 
-| Key | Route53 Records | EC2 Instances & EIPs | EC2 Rules | S3 Buckets / Objects | Amazon SES Identities | SES SMTP Keys | Manage AWS Accounts |
-|-----|----------------|----------------------|-----------|----------------------|-----------------------|---------------|---------------------|
-| `↑/↓` | Navigate list | Navigate instances & EIPs | Navigate list | Navigate list | Navigate list | Navigate list | Navigate list |
-| `Tab` | — | Jump Instances ↔ EIPs | — | — | — | — | — |
-| `Enter` | Select | View instance details | Select | Browse bucket / folder | View DNS records | — | Edit selected account |
-| `a` | Add A record | Associate EIP with instance | Add inbound rule | Create bucket | Add domain or email | Add sender key | Add AWS account |
-| `A` | Add AAAA record | — | — | — | — | — | — |
-| `c` | Add CNAME record | — | — | — | — | — | — |
-| `e` | — | — | — | — | — | — | Edit selected account |
-| `g` | — | — | — | Download file (objects) | — | — | — |
-| `k` | — | — | — | Manage bucket IAM keys | Manage email SMTP keys | — | — |
-| `l` | — | Toggle Reboot Lock | — | — | — | — | — |
-| `m` | Add MX record | — | — | — | Publish inbound MX (domains) | — | — |
-| `n` | Add NS record | Allocate new Elastic IP | — | Add read key (S3 keys) | — | Add sender key | — |
-| `p` | — | Update/clear Reverse DNS (PTR) | — | — | Publish DKIM/DMARC to R53 | — | — |
-| `r` | — | Reboot instance (if unlocked) | — | Recreate key (S3 keys) | Resend verification email | Recreate SMTP key | — |
-| `s` | — | Start / stop instance | — | — | — | — | — |
-| `t` | Add TXT record | — | — | — | — | Open SMTP send tester | — |
-| `u` | — | Disassociate Elastic IP | — | Upload file (objects) | — | — | — |
-| `v` | — | View instance details | — | — | View DNS records | — | — |
-| `d` | Delete selected | Release idle Elastic IP | Delete selected rule | Delete / revoke | Delete identity | Revoke sender key | Remove selected account |
-| `Esc` | Go back | Go back | Go back | Up folder / back | Go back | Back to SES identities | Go back |
+| Key | Route53 Records | EC2 Instances & EIPs | EC2 Rules | S3 Buckets / Objects | Amazon SES Identities | SES Email Receiving | SES SMTP Keys | Manage AWS Accounts |
+|-----|----------------|----------------------|-----------|----------------------|-----------------------|---------------------|---------------|---------------------|
+| `↑/↓` | Navigate list | Navigate instances & EIPs | Navigate list | Navigate list | Navigate list | Navigate rules | Navigate list | Navigate list |
+| `Tab` | — | Jump Instances ↔ EIPs | — | — | — | — | — | — |
+| `Enter` | Select | View instance details | Select | Browse bucket / folder | View DNS records | Edit selected rule | — | Edit selected account |
+| `a` | Add A record | Associate EIP with instance | Add inbound rule | Create bucket | Add domain or email | Add S3 receipt rule | Add sender key | Add AWS account |
+| `A` | Add AAAA record | — | — | — | — | — | — | — |
+| `b` | — | — | — | — | — | Apply `AllowSESPuts` S3 policy | — | — |
+| `c` | Add CNAME record | — | — | — | — | Create rule set | — | — |
+| `e` | — | — | — | — | Open Email Receiving | Edit selected rule | — | Edit selected account |
+| `g` | — | — | — | Download file (objects) | — | — | — | — |
+| `k` | — | — | — | Manage bucket IAM keys | Manage email SMTP keys | — | — | — |
+| `l` | — | Toggle Reboot Lock | — | — | — | — | — | — |
+| `m` | Add MX record | — | — | — | Publish inbound MX (domains) | — | — | — |
+| `n` | Add NS record | Allocate new Elastic IP | — | Add read key (S3 keys) | — | — | Add sender key | — |
+| `p` | — | Update/clear Reverse DNS (PTR) | — | — | Publish DKIM/DMARC to R53 | — | — | — |
+| `r` | — | Reboot instance (if unlocked) | — | Recreate key (S3 keys) | Resend verification email | — | Recreate SMTP key | — |
+| `s` | — | Start / stop instance | — | — | — | Switch rule set | — | — |
+| `t` | Add TXT record | — | — | — | — | Toggle rule enabled/disabled | Open SMTP send tester | — |
+| `u` | — | Disassociate Elastic IP | — | Upload file (objects) | — | — | — | — |
+| `v` | — | View instance details | — | — | View DNS records | — | — | — |
+| `x` | — | — | — | — | — | Activate selected rule set | — | — |
+| `[/]` | — | — | — | — | — | Move rule up / down | — | — |
+| `d` | Delete selected | Release idle Elastic IP | Delete selected rule | Delete / revoke | Delete identity | Delete selected rule | Revoke sender key | Remove selected account |
+| `Esc` | Go back | Go back | Go back | Up folder / back | Go back | Back to SES identities | Back to SES identities | Go back |
 
 ## Requirements
 
@@ -158,7 +163,7 @@ Resource Selection
 
 ## Minimum IAM Permissions (Least Privilege)
 
-Create a dedicated IAM user for this tool instead of using root or `AdministratorAccess` credentials. The optimized policy below fits under AWS's **2,048-character** inline user policy limit (~1,379 non-whitespace characters; ~2,006 total characters) — omit any actions or statements for services you do not use (or customize interactively in the Desktop App's **AWS Accounts** view):
+Create a dedicated IAM user for this tool instead of using root or `AdministratorAccess` credentials. The optimized policy below fits under AWS's **2,048-character** inline user policy limit (~1,390 non-whitespace characters; ~2,026 total characters) — omit any actions or statements for services you do not use (or customize interactively in the Desktop App's **AWS Accounts** view):
 
 ```json
 {
@@ -188,9 +193,9 @@ Create a dedicated IAM user for this tool instead of using root or `Administrato
         "s3:ListAllMyBuckets",
         "iam:ListUsers",
         "ses:ListEmailIdentities",
-        "ses:GetEmailIdentity",
         "ses:CreateEmailIdentity",
-        "ses:DeleteEmailIdentity"
+        "ses:*EmailIdentity",
+        "ses:*ReceiptRule*"
       ],
       "Resource": "*"
     },
@@ -213,7 +218,8 @@ Create a dedicated IAM user for this tool instead of using root or `Administrato
         "s3:ListBucket",
         "s3:GetObject",
         "s3:PutObject",
-        "s3:DeleteObject"
+        "s3:DeleteObject",
+        "s3:*BucketPolicy"
       ],
       "Resource": [
         "arn:aws:s3:::*",

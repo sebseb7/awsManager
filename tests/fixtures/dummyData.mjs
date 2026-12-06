@@ -238,6 +238,11 @@ export const DUMMY_BUCKETS = [
     creationDate: '2026-02-19T08:15:00Z',
     formattedDate: '2026-02-19 08:15',
   },
+  {
+    name: 'acme-inbound-mail',
+    creationDate: '2026-03-10T11:00:00Z',
+    formattedDate: '2026-03-10 11:00',
+  },
 ];
 
 export const DUMMY_S3_OBJECTS = [
@@ -499,5 +504,66 @@ export const DUMMY_SES_SENDER_KEYS = [
         lastUsedDate: 'Never',
       },
     ],
+  },
+];
+
+export const DUMMY_SES_RULE_SETS = [
+  {
+    name: 'stdweed2b',
+    createdTimestamp: '2026-04-14T09:30:00Z',
+    isActive: true,
+  },
+  {
+    name: 'staging-archive',
+    createdTimestamp: '2026-08-01T12:00:00Z',
+    isActive: false,
+  },
+];
+
+export const DUMMY_SES_RECEIPT_RULES = [
+  {
+    name: 'amygdalaai.com',
+    enabled: true,
+    tlsPolicy: 'Optional',
+    scanEnabled: true,
+    recipients: ['amygdalaai.com'],
+    s3Action: {
+      bucketName: 'acme-inbound-mail',
+      objectKeyPrefix: 'amygdalaai.com/',
+      kmsKeyArn: '',
+      iamRoleArn: '',
+      topicArn: '',
+    },
+    otherActionTypes: [],
+  },
+  {
+    name: 'mail.example.com',
+    enabled: true,
+    tlsPolicy: 'Require',
+    scanEnabled: true,
+    recipients: ['mail.example.com', 'ops@example.com'],
+    s3Action: {
+      bucketName: 'acme-inbound-mail',
+      objectKeyPrefix: 'mail/',
+      kmsKeyArn: 'arn:aws:kms:eu-central-1:123456789012:alias/aws/ses',
+      iamRoleArn: '',
+      topicArn: 'arn:aws:sns:eu-central-1:123456789012:ses-inbound',
+    },
+    otherActionTypes: [],
+  },
+  {
+    name: 'legacy.example.com',
+    enabled: false,
+    tlsPolicy: 'Optional',
+    scanEnabled: false,
+    recipients: ['legacy.example.com'],
+    s3Action: {
+      bucketName: 'acme-backups-prod',
+      objectKeyPrefix: 'archive/',
+      kmsKeyArn: '',
+      iamRoleArn: '',
+      topicArn: '',
+    },
+    otherActionTypes: ['SNSAction'],
   },
 ];

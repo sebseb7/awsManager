@@ -74,12 +74,17 @@ export const IamPermissionsGuide: React.FC<Props> = ({ defaultExpanded = false }
     if (includeSes) {
       wildcardActions.push(
         ...(readOnly
-          ? ['ses:ListEmailIdentities', 'ses:GetEmailIdentity']
-          : [
+          ? [
               'ses:ListEmailIdentities',
               'ses:GetEmailIdentity',
+              'ses:ListReceiptRuleSets',
+              'ses:Describe*ReceiptRuleSet',
+            ]
+          : [
+              'ses:ListEmailIdentities',
               'ses:CreateEmailIdentity',
-              'ses:DeleteEmailIdentity',
+              'ses:*EmailIdentity',
+              'ses:*ReceiptRule*',
             ])
       );
     }
@@ -118,6 +123,7 @@ export const IamPermissionsGuide: React.FC<Props> = ({ defaultExpanded = false }
               's3:GetObject',
               's3:PutObject',
               's3:DeleteObject',
+              's3:*BucketPolicy',
             ],
         Resource: ['arn:aws:s3:::*', 'arn:aws:s3:::*/*'],
       });
@@ -256,7 +262,7 @@ export const IamPermissionsGuide: React.FC<Props> = ({ defaultExpanded = false }
                 checked={includeSes}
                 onChange={(e) => setIncludeSes(e.target.checked)}
               />
-              <span>Amazon SES Identities</span>
+              <span>Amazon SES (Identities &amp; Email Receiving)</span>
             </label>
             <label className="perm-check">
               <input

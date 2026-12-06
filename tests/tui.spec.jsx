@@ -32,7 +32,13 @@ import {
   DUMMY_RECREATED_CREDENTIAL,
   DUMMY_SES_IDENTITIES,
   DUMMY_SES_SENDER_KEYS,
+  DUMMY_SES_RULE_SETS,
+  DUMMY_SES_RECEIPT_RULES,
 } from './fixtures/dummyData.mjs';
+import {
+  mergeSesBucketPolicy,
+  validateSesName,
+} from '../src/services/sesReceivingService.js';
 
 mkdirSync('docs', { recursive: true });
 
@@ -354,6 +360,75 @@ test('TUI: Amazon SES SMTP Sender Keys (AmazonSesSendingAccess) screen', async (
   expect(qrPlain).toContain('backupemailreceiver');
   expect(qrPlain).toContain('reconciliationemailreceiver');
   expect(qrPlain).toContain('█');
+});
+
+test('TUI: Amazon SES Email Receiving (Receipt Rule Sets & S3 Rules) screenshot', async ({
+  page,
+}) => {
+  expect(validateSesName('amygdalaai.com', 'Rule name')).toBe('amygdalaai.com');
+  expect(validateSesName('stdweed2b', 'Rule set name')).toBe('stdweed2b');
+  expect(() => validateSesName('', 'Rule name')).toThrow();
+  expect(() => validateSesName('-bad', 'Rule name')).toThrow();
+  expect(() => validateSesName('bad.', 'Rule name')).toThrow();
+  expect(() => validateSesName('a'.repeat(65), 'Rule name')).toThrow();
+
+  const firstMerge = mergeSesBucketPolicy(null, 'acme-inbound-mail', '123456789012');
+  expect(firstMerge.changed).toBe(true);
+  const parsedFirst = JSON.parse(firstMerge.policyJson);
+  expect(parsedFirst.Statement).toHaveLength(1);
+  expect(parsedFirst.Statement[0].Sid).toBe('AllowSESPuts');
+  expect(parsedFirst.Statement[0].Condition.StringEquals['AWS:SourceAccount']).toBe('123456789012');
+
+  const secondMerge = mergeSesBucketPolicy(
+    firstMerge.policyJson,
+    'acme-inbound-mail',
+    '123456789012'
+  );
+  expect(secondMerge.changed).toBe(false);
+
+  const existingPolicy = JSON.stringify({
+    Version: '2012-10-17',
+    Statement: [
+      {
+        Sid: 'KeepMe',
+        Effect: 'Allow',
+        Principal: { AWS: 'arn:aws:iam::123456789012:root' },
+        Action: 's3:GetObject',
+        Resource: 'arn:aws:s3:::acme-inbound-mail/*',
+      },
+    ],
+  });
+  const thirdMerge = mergeSesBucketPolicy(existingPolicy, 'acme-inbound-mail', '123456789012');
+  expect(thirdMerge.changed).toBe(true);
+  expect(JSON.parse(thirdMerge.policyJson).Statement).toHaveLength(2);
+
+  const ansi = await renderInkToAnsi(
+    <App
+      {...BASE_TUI_PROPS}
+      screen="ses-receiving"
+      selectedResource={{ id: 'ses', name: 'Amazon SES' }}
+      sesRuleSets={DUMMY_SES_RULE_SETS}
+      selectedSesRuleSet={DUMMY_SES_RULE_SETS[0]}
+      sesReceiptRules={DUMMY_SES_RECEIPT_RULES}
+      selectedReceivingIndex={0}
+    />,
+    { columns: 118, rows: 22 }
+  );
+
+  const plain = stripAnsi(ansi);
+  expect(plain).toContain('Rule Set: stdweed2b');
+  expect(plain).toContain('[ACTIVE]');
+  expect(plain).toContain('amygdalaai.com');
+  expect(plain).toContain('acme-inbound-mail/amygdalaai.com/');
+  expect(plain).toContain('mail.example.com');
+  expect(plain).toContain('[KMS]');
+
+  await screenshotAnsiTerminal(
+    page,
+    ansi,
+    'docs/tui-ses-receiving.png',
+    'awsmanager — Amazon SES Email Receiving'
+  );
 });
 
 test('TUI & Vault: 6-digit PIN encryption, salted PIN hash verification, and PIN prompt screens', async () => {

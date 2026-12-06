@@ -1,6 +1,6 @@
 import { useInput } from 'ink';
 
-const LIST_SCREENS = ['records', 'rules', 'manage-accounts', 's3-buckets', 's3-objects', 's3-keys', 'ses-identities', 'ses-keys', 'ec2-instances'];
+const LIST_SCREENS = ['records', 'rules', 'manage-accounts', 's3-buckets', 's3-objects', 's3-keys', 'ses-identities', 'ses-keys', 'ses-receiving', 'ec2-instances'];
 
 /**
  * Custom hook for handling global keyboard navigation
@@ -31,6 +31,14 @@ export const useKeyboardNavigation = (navigationState, navigationActions) => {
     handleResendSesVerification,
     handleManageSesKeys,
     handleTestSesSmtp,
+    handleOpenSesReceiving,
+    handleToggleSesRule,
+    handleMoveSesRuleUp,
+    handleMoveSesRuleDown,
+    handleEnsureSesBucketPolicy,
+    handleSwitchSesRuleSet,
+    handleCreateSesRuleSet,
+    handleActivateSesRuleSet,
     handleToggleEc2Lock,
     handleRebootEc2Instance,
     handleStartStopEc2Instance,
@@ -103,6 +111,12 @@ export const useKeyboardNavigation = (navigationState, navigationActions) => {
       }
     }
 
+    // Handle 'e' to open Amazon SES Email Receiving (S3 delivery rules)
+    if (screen === 'ses-identities' && !showAddRecord && input === 'e') {
+      handleOpenSesReceiving?.();
+      return;
+    }
+
     // Handle 'k' (manage SMTP sender keys), 'r' (resend verification email), 'p' (publish DKIM/DMARC), 'm' (publish inbound MX), and 'v'/Enter (view DNS records) on SES screen
     if (screen === 'ses-identities' && !showAddRecord && records.length > 0) {
       if (input === 'k') {
@@ -123,6 +137,46 @@ export const useKeyboardNavigation = (navigationState, navigationActions) => {
       }
       if (input === 'v' || key.return) {
         handleViewSesDkim?.();
+        return;
+      }
+    }
+
+    // Handle SES Email Receiving screen keys
+    if (screen === 'ses-receiving' && !showAddRecord) {
+      if (input === 'a') {
+        handleAddRecord();
+        return;
+      }
+      if ((input === 'e' || key.return) && records.length > 0) {
+        handleEditItem?.();
+        return;
+      }
+      if (input === 't' && records.length > 0) {
+        handleToggleSesRule?.();
+        return;
+      }
+      if (input === '[' && records.length > 0) {
+        handleMoveSesRuleUp?.();
+        return;
+      }
+      if (input === ']' && records.length > 0) {
+        handleMoveSesRuleDown?.();
+        return;
+      }
+      if (input === 'b' && records.length > 0) {
+        handleEnsureSesBucketPolicy?.();
+        return;
+      }
+      if (input === 's') {
+        handleSwitchSesRuleSet?.();
+        return;
+      }
+      if (input === 'c') {
+        handleCreateSesRuleSet?.();
+        return;
+      }
+      if (input === 'x') {
+        handleActivateSesRuleSet?.();
         return;
       }
     }

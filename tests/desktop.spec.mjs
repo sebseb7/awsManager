@@ -14,6 +14,8 @@ import {
   DUMMY_RECREATED_CREDENTIAL,
   DUMMY_SES_IDENTITIES,
   DUMMY_SES_SENDER_KEYS,
+  DUMMY_SES_RULE_SETS,
+  DUMMY_SES_RECEIPT_RULES,
 } from './fixtures/dummyData.mjs';
 
 mkdirSync('docs', { recursive: true });
@@ -34,11 +36,18 @@ test.beforeEach(async ({ page }) => {
       recreatedCred,
       sesIdentities,
       sesSenderKeys,
+      sesRuleSets,
+      sesReceiptRules,
     }) => {
       let currentProfiles = structuredClone(profiles);
       let currentUsers = structuredClone(iamUsers);
       let currentSes = structuredClone(sesIdentities);
       let currentSesKeys = structuredClone(sesSenderKeys);
+      let currentRuleSets = structuredClone(sesRuleSets);
+      let currentRulesBySet = {
+        stdweed2b: structuredClone(sesReceiptRules),
+        'staging-archive': [],
+      };
       let currentInstances = structuredClone(ec2Instances);
       let currentEips = structuredClone(elasticIps);
       let vaultPin = '482910';
@@ -403,6 +412,115 @@ test.beforeEach(async ({ page }) => {
               const inp = args.input || {};
               return `SMTP test email sent from "${inp.fromEmail}" to "${inp.toEmail}" via ${inp.smtpHost}:${inp.smtpPort} (250 Ok 01070193example).`;
             }
+            case 'list_ses_receipt_rule_sets': {
+              return currentRuleSets;
+            }
+            case 'describe_ses_receipt_rule_set': {
+              const set = currentRuleSets.find((s) => s.name === args.ruleSetName);
+              return {
+                name: args.ruleSetName,
+                createdTimestamp: set?.createdTimestamp || '2026-04-14T09:30:00Z',
+                isActive: Boolean(set?.isActive),
+                rules: currentRulesBySet[args.ruleSetName] || [],
+              };
+            }
+            case 'create_ses_receipt_rule_set': {
+              const name = args.ruleSetName;
+              if (args.setActive) {
+                currentRuleSets = currentRuleSets.map((s) => ({ ...s, isActive: false }));
+              }
+              currentRuleSets.push({
+                name,
+                createdTimestamp: '2026-12-06T09:00:00Z',
+                isActive: Boolean(args.setActive),
+              });
+              currentRulesBySet[name] = [];
+              return `Created SES receipt rule set "${name}".`;
+            }
+            case 'set_active_ses_receipt_rule_set': {
+              currentRuleSets = currentRuleSets.map((s) => ({
+                ...s,
+                isActive: s.name === args.ruleSetName,
+              }));
+              return args.ruleSetName
+                ? `Activated SES receipt rule set "${args.ruleSetName}".`
+                : 'Deactivated active SES receipt rule set.';
+            }
+            case 'delete_ses_receipt_rule_set': {
+              currentRuleSets = currentRuleSets.filter((s) => s.name !== args.ruleSetName);
+              delete currentRulesBySet[args.ruleSetName];
+              return `Deleted SES receipt rule set "${args.ruleSetName}".`;
+            }
+            case 'create_ses_receipt_rule': {
+              const inp = args.input || {};
+              const rules = currentRulesBySet[args.ruleSetName] || [];
+              rules.push({
+                name: inp.name,
+                enabled: Boolean(inp.enabled),
+                tlsPolicy: inp.tlsPolicy === 'Require' ? 'Require' : 'Optional',
+                scanEnabled: Boolean(inp.scanEnabled),
+                recipients: inp.recipients || [],
+                s3Action: {
+                  bucketName: inp.bucketName,
+                  objectKeyPrefix: inp.objectKeyPrefix || '',
+                  kmsKeyArn: inp.kmsKeyArn || (inp.encryptMessage ? 'arn:aws:kms:eu-central-1:123456789012:alias/aws/ses' : ''),
+                  iamRoleArn: inp.iamRoleArn || '',
+                  topicArn: inp.topicArn || '',
+                },
+                otherActionTypes: [],
+              });
+              currentRulesBySet[args.ruleSetName] = rules;
+              const policySuffix = inp.ensureBucketPolicy
+                ? ` (Applied AllowSESPuts bucket policy to S3 bucket "${inp.bucketName}".)`
+                : '';
+              return `Created SES receipt rule "${inp.name}" delivering to s3://${inp.bucketName}${policySuffix}.`;
+            }
+            case 'update_ses_receipt_rule': {
+              const inp = args.input || {};
+              const rules = currentRulesBySet[args.ruleSetName] || [];
+              currentRulesBySet[args.ruleSetName] = rules.map((r) =>
+                r.name === inp.name
+                  ? {
+                      ...r,
+                      enabled: Boolean(inp.enabled),
+                      tlsPolicy: inp.tlsPolicy === 'Require' ? 'Require' : 'Optional',
+                      scanEnabled: Boolean(inp.scanEnabled),
+                      recipients: inp.recipients || [],
+                      s3Action: {
+                        bucketName: inp.bucketName,
+                        objectKeyPrefix: inp.objectKeyPrefix || '',
+                        kmsKeyArn: inp.kmsKeyArn || (inp.encryptMessage ? 'arn:aws:kms:eu-central-1:123456789012:alias/aws/ses' : ''),
+                        iamRoleArn: inp.iamRoleArn || '',
+                        topicArn: inp.topicArn || '',
+                      },
+                    }
+                  : r
+              );
+              return `Updated SES receipt rule "${inp.name}" (s3://${inp.bucketName}).`;
+            }
+            case 'toggle_ses_receipt_rule': {
+              const rules = currentRulesBySet[args.ruleSetName] || [];
+              currentRulesBySet[args.ruleSetName] = rules.map((r) =>
+                r.name === args.ruleName ? { ...r, enabled: Boolean(args.enabled) } : r
+              );
+              return `${args.enabled ? 'Enabled' : 'Disabled'} SES receipt rule "${args.ruleName}".`;
+            }
+            case 'delete_ses_receipt_rule': {
+              const rules = currentRulesBySet[args.ruleSetName] || [];
+              currentRulesBySet[args.ruleSetName] = rules.filter((r) => r.name !== args.ruleName);
+              return `Deleted SES receipt rule "${args.ruleName}".`;
+            }
+            case 'reorder_ses_receipt_rule_set': {
+              const rules = currentRulesBySet[args.ruleSetName] || [];
+              const byName = new Map(rules.map((r) => [r.name, r]));
+              currentRulesBySet[args.ruleSetName] = (args.ruleNames || [])
+                .map((n) => byName.get(n))
+                .filter(Boolean);
+              return `Reordered rules in "${args.ruleSetName}".`;
+            }
+            case 'ensure_ses_s3_bucket_policy': {
+              return `Applied AllowSESPuts bucket policy to S3 bucket "${args.bucketName}".`;
+            }
             default:
               return [];
           }
@@ -423,6 +541,8 @@ test.beforeEach(async ({ page }) => {
       recreatedCred: DUMMY_RECREATED_CREDENTIAL,
       sesIdentities: DUMMY_SES_IDENTITIES,
       sesSenderKeys: DUMMY_SES_SENDER_KEYS,
+      sesRuleSets: DUMMY_SES_RULE_SETS,
+      sesReceiptRules: DUMMY_SES_RECEIPT_RULES,
     }
   );
 });
@@ -586,6 +706,37 @@ test('Desktop App: Route53, EC2, S3 IAM Keys (multiple read / single write), QR 
   ).toBeVisible();
   await page.getByRole('button', { name: 'Close' }).click();
 
+  // 5c. Amazon SES Email Receiving (Receipt Rule Sets & S3 Delivery Rules)
+  await page.getByRole('button', { name: /Email Receiving \(S3 Rules\)/i }).click();
+  await expect(page.getByText('Active Rule Set')).toBeVisible();
+  await expect(page.getByText('amygdalaai.com', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('acme-inbound-mail').first()).toBeVisible();
+  await page.screenshot({ path: 'docs/desktop-ses-receiving.png' });
+
+  // Toggle legacy.example.com Disabled -> Enabled
+  const legacyRuleRow = page.locator('tr', { hasText: 'legacy.example.com' });
+  await legacyRuleRow.getByRole('button', { name: 'Disabled' }).click();
+  await expect(page.getByText('Enabled SES receipt rule "legacy.example.com".')).toBeVisible();
+
+  // Create a new S3 receipt rule -> reorder -> delete
+  await page.getByRole('button', { name: /Add Rule/i }).click();
+  await page.getByPlaceholder('amygdalaai.com', { exact: true }).fill('newdomain.io');
+  await page.getByPlaceholder('amygdalaai.com or user@amygdalaai.com').fill('newdomain.io');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByLabel('S3 Bucket', { exact: true }).selectOption('acme-inbound-mail');
+  await page.getByPlaceholder('amygdalaai.com/', { exact: true }).fill('newdomain.io/');
+  await page.getByRole('button', { name: 'Create Rule' }).click();
+  await expect(
+    page.getByText('Created SES receipt rule "newdomain.io" delivering to s3://acme-inbound-mail')
+  ).toBeVisible();
+  const newRuleRow = page.locator('tr', { hasText: 'newdomain.io' });
+  await expect(newRuleRow).toBeVisible();
+  await newRuleRow.getByTitle('Move rule up').click();
+  await expect(page.getByText('Reordered rules in "stdweed2b".')).toBeVisible();
+  await newRuleRow.getByTitle('Delete Receipt Rule').click();
+  await page.locator('.modal').getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.getByText('Deleted SES receipt rule "newdomain.io".')).toBeVisible();
+
   // 6. AWS Accounts & IAM Permissions Guide
   await page.getByRole('button', { name: /AWS Accounts/i }).click();
   await expect(page.getByText('prod-aws')).toBeVisible();
@@ -598,6 +749,8 @@ test('Desktop App: Route53, EC2, S3 IAM Keys (multiple read / single write), QR 
   await expect(page.getByText('ec2:DescribeAddresses')).toBeVisible();
   await expect(page.getByText('ec2:*Address*Attribute')).toBeVisible();
   await expect(page.getByText('ses:CreateEmailIdentity')).toBeVisible();
+  await expect(page.getByText('ses:*ReceiptRule*')).toBeVisible();
+  await expect(page.getByText('s3:*BucketPolicy')).toBeVisible();
   const policyText = await page.locator('pre.code-block').innerText();
   expect(policyText.length).toBeLessThanOrEqual(2048);
   expect(policyText.replace(/\s+/g, '').length).toBeLessThanOrEqual(2048);

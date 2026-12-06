@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import type { AwsProfile, SesIdentity } from '../types';
+import { SesReceivingView } from './SesReceivingView';
 import { SesSenderKeysModal } from './SesSenderKeysModal';
 
 interface Props {
@@ -42,6 +43,7 @@ const getSesInboundMxValue = (item: SesIdentity, region?: string): string => {
 };
 
 export const SesView: React.FC<Props> = ({ account, onError, onSuccess }) => {
+  const [sesMode, setSesMode] = useState<'identities' | 'receiving'>('identities');
   const [identities, setIdentities] = useState<SesIdentity[]>([]);
   const [loading, setLoading] = useState(false);
   const [resendingIdentity, setResendingIdentity] = useState<string | null>(null);
@@ -209,6 +211,30 @@ export const SesView: React.FC<Props> = ({ account, onError, onSuccess }) => {
 
   return (
     <div>
+      <div className="tab-bar" style={{ marginBottom: 14 }}>
+        <button
+          className={`tab-btn ${sesMode === 'identities' ? 'active' : ''}`}
+          onClick={() => setSesMode('identities')}
+        >
+          Identities ({identities.length})
+        </button>
+        <button
+          className={`tab-btn ${sesMode === 'receiving' ? 'active' : ''}`}
+          onClick={() => setSesMode('receiving')}
+        >
+          Email Receiving (S3 Rules)
+        </button>
+      </div>
+
+      {sesMode === 'receiving' ? (
+        <SesReceivingView
+          account={account}
+          identities={identities}
+          onError={onError}
+          onSuccess={onSuccess}
+        />
+      ) : (
+        <>
       <div className="toolbar">
         <div className="toolbar-group">
           <input
@@ -831,6 +857,8 @@ export const SesView: React.FC<Props> = ({ account, onError, onSuccess }) => {
             </div>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

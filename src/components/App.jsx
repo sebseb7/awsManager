@@ -12,6 +12,7 @@ import BucketScreen from './screens/BucketScreen.jsx';
 import BucketObjectsScreen from './screens/BucketObjectsScreen.jsx';
 import BucketKeysScreen from './screens/BucketKeysScreen.jsx';
 import SesScreen from './screens/SesScreen.jsx';
+import SesReceivingScreen from './screens/SesReceivingScreen.jsx';
 import SesSenderKeysScreen from './screens/SesSenderKeysScreen.jsx';
 import Ec2InstancesScreen from './screens/Ec2InstancesScreen.jsx';
 
@@ -134,6 +135,21 @@ const App = (props) => {
     setSmtpTestFormData,
     submitSmtpTest,
     cancelSmtpTest,
+    sesRuleSets,
+    selectedSesRuleSet,
+    sesReceiptRules,
+    selectedReceivingIndex,
+    showReceivingRuleForm,
+    receivingRuleFormMode,
+    receivingRuleFormData,
+    setReceivingRuleFormData,
+    submitReceivingRule,
+    cancelReceivingRule,
+    showCreateRuleSetForm,
+    newRuleSetName,
+    setNewRuleSetName,
+    submitCreateRuleSet,
+    cancelCreateRuleSet,
     ec2Instances,
     elasticIps,
     selectedEc2Index,
@@ -407,6 +423,31 @@ const App = (props) => {
             setSmtpTestFormData={setSmtpTestFormData}
             submitSmtpTest={submitSmtpTest}
             cancelSmtpTest={cancelSmtpTest}
+            statusMessage={statusMessage}
+          />
+        );
+
+      case 'ses-receiving':
+        return (
+          <SesReceivingScreen
+            selectedAccount={selectedAccount}
+            ruleSets={sesRuleSets}
+            selectedRuleSet={selectedSesRuleSet}
+            receiptRules={sesReceiptRules}
+            loading={loading}
+            selectedReceivingIndex={selectedReceivingIndex}
+            showReceivingRuleForm={showReceivingRuleForm}
+            receivingRuleFormMode={receivingRuleFormMode}
+            receivingRuleFormData={receivingRuleFormData}
+            setReceivingRuleFormData={setReceivingRuleFormData}
+            submitReceivingRule={submitReceivingRule}
+            cancelReceivingRule={cancelReceivingRule}
+            showCreateRuleSetForm={showCreateRuleSetForm}
+            newRuleSetName={newRuleSetName}
+            setNewRuleSetName={setNewRuleSetName}
+            submitCreateRuleSet={submitCreateRuleSet}
+            cancelCreateRuleSet={cancelCreateRuleSet}
+            showDeleteConfirm={showDeleteConfirm}
             statusMessage={statusMessage}
           />
         );

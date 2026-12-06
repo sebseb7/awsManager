@@ -196,4 +196,51 @@ export interface SmtpTestSendInput {
   body: string;
 }
 
+export interface SesS3Action {
+  bucketName: string;
+  objectKeyPrefix: string;
+  kmsKeyArn: string;
+  iamRoleArn: string;
+  topicArn: string;
+}
+
+export interface SesReceiptRule {
+  name: string;
+  enabled: boolean;
+  tlsPolicy: 'Optional' | 'Require' | string;
+  scanEnabled: boolean;
+  recipients: string[];
+  s3Action?: SesS3Action | null;
+  otherActionTypes: string[];
+}
+
+export interface SesReceiptRuleSetSummary {
+  name: string;
+  createdTimestamp: string;
+  isActive: boolean;
+}
+
+export interface SesReceiptRuleSetDetail {
+  name: string;
+  createdTimestamp: string;
+  isActive: boolean;
+  rules: SesReceiptRule[];
+}
+
+export interface SesReceiptRuleInput {
+  name: string;
+  enabled: boolean;
+  tlsPolicy?: 'Optional' | 'Require' | string;
+  scanEnabled: boolean;
+  recipients: string[];
+  bucketName: string;
+  objectKeyPrefix?: string;
+  encryptMessage?: boolean;
+  kmsKeyArn?: string;
+  iamRoleArn?: string;
+  topicArn?: string;
+  afterRuleName?: string;
+  ensureBucketPolicy?: boolean;
+}
+
 export type NavSection = 'route53' | 'ec2-instances' | 'ec2' | 's3' | 'ses' | 'accounts';

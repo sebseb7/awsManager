@@ -17,6 +17,9 @@ import type {
   S3Object,
   SecurityGroup,
   SesIdentity,
+  SesReceiptRuleInput,
+  SesReceiptRuleSetDetail,
+  SesReceiptRuleSetSummary,
   SesSenderKeyUser,
   SmtpTestSendInput,
 } from './types';
@@ -178,6 +181,35 @@ export const api = {
     invoke<void>('revoke_ses_sender_key', { profile, userName }),
   testSesSmtpSend: (input: SmtpTestSendInput) =>
     invoke<string>('test_ses_smtp_send', { input }),
+
+  // Amazon SES Email Receiving (Receipt Rule Sets & S3 Rules)
+  listSesReceiptRuleSets: (profile: string) =>
+    invoke<SesReceiptRuleSetSummary[]>('list_ses_receipt_rule_sets', { profile }),
+  describeSesReceiptRuleSet: (profile: string, ruleSetName: string) =>
+    invoke<SesReceiptRuleSetDetail>('describe_ses_receipt_rule_set', { profile, ruleSetName }),
+  createSesReceiptRuleSet: (profile: string, ruleSetName: string, setActive: boolean) =>
+    invoke<string>('create_ses_receipt_rule_set', { profile, ruleSetName, setActive }),
+  setActiveSesReceiptRuleSet: (profile: string, ruleSetName: string | null) =>
+    invoke<string>('set_active_ses_receipt_rule_set', { profile, ruleSetName }),
+  deleteSesReceiptRuleSet: (profile: string, ruleSetName: string) =>
+    invoke<string>('delete_ses_receipt_rule_set', { profile, ruleSetName }),
+  createSesReceiptRule: (profile: string, ruleSetName: string, input: SesReceiptRuleInput) =>
+    invoke<string>('create_ses_receipt_rule', { profile, ruleSetName, input }),
+  updateSesReceiptRule: (profile: string, ruleSetName: string, input: SesReceiptRuleInput) =>
+    invoke<string>('update_ses_receipt_rule', { profile, ruleSetName, input }),
+  toggleSesReceiptRule: (
+    profile: string,
+    ruleSetName: string,
+    ruleName: string,
+    enabled: boolean
+  ) =>
+    invoke<string>('toggle_ses_receipt_rule', { profile, ruleSetName, ruleName, enabled }),
+  deleteSesReceiptRule: (profile: string, ruleSetName: string, ruleName: string) =>
+    invoke<string>('delete_ses_receipt_rule', { profile, ruleSetName, ruleName }),
+  reorderSesReceiptRuleSet: (profile: string, ruleSetName: string, ruleNames: string[]) =>
+    invoke<string>('reorder_ses_receipt_rule_set', { profile, ruleSetName, ruleNames }),
+  ensureSesS3BucketPolicy: (profile: string, bucketName: string) =>
+    invoke<string>('ensure_ses_s3_bucket_policy', { profile, bucketName }),
 
   // Native file dialogs
   pickUploadFile: async (): Promise<string | null> => {

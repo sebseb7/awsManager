@@ -66,6 +66,18 @@ import {
   sendSesSmtpTestEmail,
   getSesSmtpHost,
 } from './services/sesSmtpService.js';
+import {
+  loadSesReceiptRuleSets,
+  describeSesReceiptRuleSet,
+  createSesReceiptRuleSet,
+  setActiveSesReceiptRuleSet,
+  createSesReceiptRule,
+  updateSesReceiptRule,
+  toggleSesReceiptRule,
+  deleteSesReceiptRule,
+  reorderSesReceiptRuleSet,
+  ensureSesS3BucketPolicy,
+} from './services/sesReceivingService.js';
 import { useKeyboardNavigation } from './hooks/useKeyboardNavigation.js';
 
 const EMPTY_ACCOUNT_FORM = {
@@ -190,6 +202,15 @@ const CLI = () => {
     subject: '',
     body: '',
   });
+  const [sesRuleSets, setSesRuleSets] = useState([]);
+  const [selectedSesRuleSet, setSelectedSesRuleSet] = useState(null);
+  const [sesReceiptRules, setSesReceiptRules] = useState([]);
+  const [selectedReceivingIndex, setSelectedReceivingIndex] = useState(0);
+  const [showReceivingRuleForm, setShowReceivingRuleForm] = useState(false);
+  const [receivingRuleFormMode, setReceivingRuleFormMode] = useState('create');
+  const [receivingRuleFormData, setReceivingRuleFormData] = useState(null);
+  const [showCreateRuleSetForm, setShowCreateRuleSetForm] = useState(false);
+  const [newRuleSetName, setNewRuleSetName] = useState('');
 
   // Shared state
   const [loading, setLoading] = useState(false);
@@ -270,6 +291,13 @@ const CLI = () => {
     }
   }, [selectedAccount, selectedSesIdentity, screen]);
 
+  // Load SES Email Receiving rule sets & active rule set when entering ses-receiving screen
+  useEffect(() => {
+    if (selectedAccount && screen === 'ses-receiving') {
+      loadSesReceivingAndHandleError(selectedAccount, selectedSesRuleSet?.name);
+    }
+  }, [selectedAccount, screen]);
+
   // Reset state when switching resources
   useEffect(() => {
     if (selectedResource) {
@@ -317,6 +345,14 @@ const CLI = () => {
       setSesKeyConfirmAction(null);
       setCreatedSesKeyResult(null);
       setShowSmtpTestForm(false);
+      setSesRuleSets([]);
+      setSelectedSesRuleSet(null);
+      setSesReceiptRules([]);
+      setSelectedReceivingIndex(0);
+      setShowReceivingRuleForm(false);
+      setReceivingRuleFormData(null);
+      setShowCreateRuleSetForm(false);
+      setNewRuleSetName('');
       setSelectedRecordIndex(0);
       setSelectedRuleIndex(0);
       setSelectedAccountIndex(0);
@@ -1454,6 +1490,280 @@ const CLI = () => {
     setError(null);
   };
 
+  // Amazon SES Email Receiving (Receipt Rule Sets & S3 Delivery Rules)
+  const loadSesReceivingAndHandleError = async (account, preferredSetName = null) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const sets = await loadSesReceiptRuleSets(account);
+      setSesRuleSets(sets);
+      const targetName =
+        (preferredSetName && sets.some((s) => s.name === preferredSetName) && preferredSetName) ||
+        sets.find((s) => s.isActive)?.name ||
+        sets[0]?.name ||
+        null;
+
+      if (targetName) {
+        const detail = await describeSesReceiptRuleSet(account, targetName);
+        setSelectedSesRuleSet({
+          name: detail.name,
+          createdTimestamp: detail.createdTimestamp,
+          isActive: detail.isActive,
+        });
+        setSesReceiptRules(detail.rules || []);
+        setSelectedReceivingIndex((prev) =>
+          (detail.rules || []).length === 0 ? 0 : Math.min(prev, detail.rules.length - 1)
+        );
+      } else {
+        setSelectedSesRuleSet(null);
+        setSesReceiptRules([]);
+        setSelectedReceivingIndex(0);
+      }
+    } catch (err) {
+      setError(err.message);
+      setSesRuleSets([]);
+      setSelectedSesRuleSet(null);
+      setSesReceiptRules([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const openAddReceivingRule = () => {
+    if (!selectedSesRuleSet) {
+      setError('Create or select a receipt rule set first (press c).');
+      return;
+    }
+    setError(null);
+    setStatusMessage(null);
+    setReceivingRuleFormMode('create');
+    setReceivingRuleFormData({
+      name: '',
+      recipients: '',
+      bucketName: '',
+      objectKeyPrefix: '',
+      tlsPolicy: 'Optional',
+      scanEnabled: 'y',
+      encryptMessage: 'n',
+      kmsKeyArn: '',
+      ensureBucketPolicy: 'y',
+    });
+    setShowReceivingRuleForm(true);
+  };
+
+  const openEditReceivingRule = () => {
+    const rule = sesReceiptRules[selectedReceivingIndex];
+    if (!rule || !selectedSesRuleSet) return;
+    const s3 = rule.s3Action;
+    setError(null);
+    setStatusMessage(null);
+    setReceivingRuleFormMode('edit');
+    setReceivingRuleFormData({
+      name: rule.name,
+      enabled: rule.enabled,
+      recipients: (rule.recipients || []).join(', '),
+      bucketName: s3?.bucketName || '',
+      objectKeyPrefix: s3?.objectKeyPrefix || '',
+      tlsPolicy: rule.tlsPolicy === 'Require' ? 'Require' : 'Optional',
+      scanEnabled: rule.scanEnabled ? 'y' : 'n',
+      encryptMessage: s3?.kmsKeyArn ? 'y' : 'n',
+      kmsKeyArn: s3?.kmsKeyArn || '',
+      iamRoleArn: s3?.iamRoleArn || '',
+      topicArn: s3?.topicArn || '',
+      ensureBucketPolicy: 'n',
+    });
+    setShowReceivingRuleForm(true);
+  };
+
+  const parseBoolFlag = (val, defaultVal = false) => {
+    const clean = String(val ?? '').trim().toLowerCase();
+    if (!clean) return defaultVal;
+    return clean === 'y' || clean === 'yes' || clean === 'true' || clean === '1';
+  };
+
+  const submitReceivingRule = async () => {
+    if (!selectedAccount || !selectedSesRuleSet || !receivingRuleFormData) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const recipients = String(receivingRuleFormData.recipients || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const payload = {
+        name: receivingRuleFormData.name,
+        enabled:
+          receivingRuleFormMode === 'edit' ? Boolean(receivingRuleFormData.enabled) : true,
+        tlsPolicy: String(receivingRuleFormData.tlsPolicy || '')
+          .trim()
+          .toLowerCase()
+          .startsWith('req')
+          ? 'Require'
+          : 'Optional',
+        scanEnabled: parseBoolFlag(receivingRuleFormData.scanEnabled, true),
+        recipients,
+        bucketName: receivingRuleFormData.bucketName,
+        objectKeyPrefix: receivingRuleFormData.objectKeyPrefix,
+        encryptMessage: parseBoolFlag(receivingRuleFormData.encryptMessage, false),
+        kmsKeyArn: receivingRuleFormData.kmsKeyArn,
+        iamRoleArn: receivingRuleFormData.iamRoleArn || '',
+        topicArn: receivingRuleFormData.topicArn || '',
+        ensureBucketPolicy: parseBoolFlag(receivingRuleFormData.ensureBucketPolicy, false),
+      };
+      const msg =
+        receivingRuleFormMode === 'edit'
+          ? await updateSesReceiptRule(selectedAccount, selectedSesRuleSet.name, payload)
+          : await createSesReceiptRule(selectedAccount, selectedSesRuleSet.name, payload);
+      setShowReceivingRuleForm(false);
+      setReceivingRuleFormData(null);
+      setStatusMessage(msg);
+      await loadSesReceivingAndHandleError(selectedAccount, selectedSesRuleSet.name);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const cancelReceivingRule = () => {
+    setShowReceivingRuleForm(false);
+    setReceivingRuleFormData(null);
+    setError(null);
+  };
+
+  const toggleSelectedSesRule = async () => {
+    const rule = sesReceiptRules[selectedReceivingIndex];
+    if (!selectedAccount || !selectedSesRuleSet || !rule) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const msg = await toggleSesReceiptRule(
+        selectedAccount,
+        selectedSesRuleSet.name,
+        rule.name,
+        !rule.enabled
+      );
+      setStatusMessage(msg);
+      await loadSesReceivingAndHandleError(selectedAccount, selectedSesRuleSet.name);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const moveSelectedSesRule = async (direction) => {
+    if (!selectedAccount || !selectedSesRuleSet || sesReceiptRules.length < 2) return;
+    const targetIdx = selectedReceivingIndex + direction;
+    if (targetIdx < 0 || targetIdx >= sesReceiptRules.length) return;
+
+    const names = sesReceiptRules.map((r) => r.name);
+    const [moved] = names.splice(selectedReceivingIndex, 1);
+    names.splice(targetIdx, 0, moved);
+
+    setLoading(true);
+    setError(null);
+    try {
+      const msg = await reorderSesReceiptRuleSet(selectedAccount, selectedSesRuleSet.name, names);
+      setSelectedReceivingIndex(targetIdx);
+      setStatusMessage(msg);
+      await loadSesReceivingAndHandleError(selectedAccount, selectedSesRuleSet.name);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const applySesBucketPolicyForSelected = async () => {
+    const rule = sesReceiptRules[selectedReceivingIndex];
+    const bucketName = rule?.s3Action?.bucketName;
+    if (!selectedAccount || !bucketName) {
+      setError('Selected rule does not have an S3 bucket action.');
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const msg = await ensureSesS3BucketPolicy(selectedAccount, bucketName);
+      setStatusMessage(msg);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const switchSesRuleSet = async () => {
+    if (!selectedAccount || sesRuleSets.length < 2) return;
+    const currentIdx = sesRuleSets.findIndex((s) => s.name === selectedSesRuleSet?.name);
+    const nextSet = sesRuleSets[(currentIdx + 1) % sesRuleSets.length];
+    if (nextSet) {
+      await loadSesReceivingAndHandleError(selectedAccount, nextSet.name);
+    }
+  };
+
+  const submitCreateRuleSet = async () => {
+    if (!selectedAccount) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const msg = await createSesReceiptRuleSet(
+        selectedAccount,
+        newRuleSetName,
+        sesRuleSets.length === 0
+      );
+      const created = newRuleSetName.trim();
+      setShowCreateRuleSetForm(false);
+      setNewRuleSetName('');
+      setStatusMessage(msg);
+      await loadSesReceivingAndHandleError(selectedAccount, created);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const cancelCreateRuleSet = () => {
+    setShowCreateRuleSetForm(false);
+    setNewRuleSetName('');
+    setError(null);
+  };
+
+  const activateSelectedSesRuleSet = async () => {
+    if (!selectedAccount || !selectedSesRuleSet) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const msg = await setActiveSesReceiptRuleSet(selectedAccount, selectedSesRuleSet.name);
+      setStatusMessage(msg);
+      await loadSesReceivingAndHandleError(selectedAccount, selectedSesRuleSet.name);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const deleteSelectedSesRule = async () => {
+    const rule = sesReceiptRules[selectedReceivingIndex];
+    if (!selectedAccount || !selectedSesRuleSet || !rule) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const msg = await deleteSesReceiptRule(selectedAccount, selectedSesRuleSet.name, rule.name);
+      setShowDeleteConfirm(false);
+      setStatusMessage(msg);
+      await loadSesReceivingAndHandleError(selectedAccount, selectedSesRuleSet.name);
+    } catch (err) {
+      setError(err.message);
+      setShowDeleteConfirm(false);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   // Determine which context we're in
   const getCurrentList = () => {
     if (screen === 'manage-accounts') return accounts;
@@ -1462,6 +1772,7 @@ const CLI = () => {
     if (screen === 's3-keys') return bucketKeys;
     if (screen === 'ses-identities') return sesIdentities;
     if (screen === 'ses-keys') return sesSenderKeys;
+    if (screen === 'ses-receiving') return sesReceiptRules;
     if (screen === 'ec2-instances') return [...ec2Instances, ...elasticIps];
     if (screen === 'rules') return rules;
     return records;
@@ -1474,6 +1785,7 @@ const CLI = () => {
     if (screen === 's3-keys') return selectedKeyIndex;
     if (screen === 'ses-identities') return selectedSesIndex;
     if (screen === 'ses-keys') return selectedSesKeyIndex;
+    if (screen === 'ses-receiving') return selectedReceivingIndex;
     if (screen === 'ec2-instances') return selectedEc2Index;
     if (screen === 'rules') return selectedRuleIndex;
     return selectedRecordIndex;
@@ -1491,7 +1803,9 @@ const CLI = () => {
           ? confirmBucketKeyAction
           : screen === 'ses-keys'
             ? confirmSesKeyAction
-            : screen === 'ses-identities'
+            : screen === 'ses-receiving'
+              ? deleteSelectedSesRule
+              : screen === 'ses-identities'
               ? deleteSesIdentity
               : screen === 'manage-accounts'
                 ? deleteAccount
@@ -1535,6 +1849,8 @@ const CLI = () => {
         setStatusMessage(null);
         setSesKeyUserName('');
         setShowAddSesKey(true);
+      } else if (screen === 'ses-receiving') {
+        openAddReceivingRule();
       } else if (screen === 'rules') {
         setRuleData({ protocol: 'tcp', fromPort: 80, toPort: 80, source: '0.0.0.0/0', description: '' });
         setShowAddRule(true);
@@ -1546,6 +1862,8 @@ const CLI = () => {
     handleEditItem: () => {
       if (screen === 'manage-accounts') {
         openEditAccount();
+      } else if (screen === 'ses-receiving') {
+        openEditReceivingRule();
       }
     },
     handleSelectItem: () => {
@@ -1631,6 +1949,51 @@ const CLI = () => {
     handleTestSesSmtp: () => {
       if (screen === 'ses-keys') {
         openSmtpTester();
+      }
+    },
+    handleOpenSesReceiving: () => {
+      if (screen === 'ses-identities') {
+        setStatusMessage(null);
+        setError(null);
+        setScreen('ses-receiving');
+      }
+    },
+    handleToggleSesRule: () => {
+      if (screen === 'ses-receiving') {
+        toggleSelectedSesRule();
+      }
+    },
+    handleMoveSesRuleUp: () => {
+      if (screen === 'ses-receiving') {
+        moveSelectedSesRule(-1);
+      }
+    },
+    handleMoveSesRuleDown: () => {
+      if (screen === 'ses-receiving') {
+        moveSelectedSesRule(1);
+      }
+    },
+    handleEnsureSesBucketPolicy: () => {
+      if (screen === 'ses-receiving') {
+        applySesBucketPolicyForSelected();
+      }
+    },
+    handleSwitchSesRuleSet: () => {
+      if (screen === 'ses-receiving') {
+        switchSesRuleSet();
+      }
+    },
+    handleCreateSesRuleSet: () => {
+      if (screen === 'ses-receiving') {
+        setError(null);
+        setStatusMessage(null);
+        setNewRuleSetName('');
+        setShowCreateRuleSetForm(true);
+      }
+    },
+    handleActivateSesRuleSet: () => {
+      if (screen === 'ses-receiving') {
+        activateSelectedSesRuleSet();
       }
     },
     handlePublishSesDkim: () => {
@@ -1756,6 +2119,8 @@ const CLI = () => {
         setSelectedSesIndex((prev) => Math.max(0, prev - 1));
       } else if (screen === 'ses-keys') {
         setSelectedSesKeyIndex((prev) => Math.max(0, prev - 1));
+      } else if (screen === 'ses-receiving') {
+        setSelectedReceivingIndex((prev) => Math.max(0, prev - 1));
       } else if (screen === 'ec2-instances') {
         setSelectedEc2Index((prev) => Math.max(0, prev - 1));
       } else if (screen === 'rules') {
@@ -1777,6 +2142,8 @@ const CLI = () => {
         setSelectedSesIndex((prev) => Math.min(sesIdentities.length - 1, prev + 1));
       } else if (screen === 'ses-keys') {
         setSelectedSesKeyIndex((prev) => Math.min(sesSenderKeys.length - 1, prev + 1));
+      } else if (screen === 'ses-receiving') {
+        setSelectedReceivingIndex((prev) => Math.min(sesReceiptRules.length - 1, prev + 1));
       } else if (screen === 'ec2-instances') {
         const total = ec2Instances.length + elasticIps.length;
         setSelectedEc2Index((prev) => Math.min(Math.max(0, total - 1), prev + 1));
@@ -1793,6 +2160,10 @@ const CLI = () => {
         setCreatedSesKeyResult(null);
       } else if (showSmtpTestForm) {
         cancelSmtpTest();
+      } else if (showReceivingRuleForm) {
+        cancelReceivingRule();
+      } else if (showCreateRuleSetForm) {
+        cancelCreateRuleSet();
       } else if (showAddSesKey) {
         cancelAddSesKey();
       } else if (showSesDkimModal) {
@@ -1826,6 +2197,13 @@ const CLI = () => {
         setShowAddRecord(false);
       } else if (showAddRule) {
         setShowAddRule(false);
+      } else if (screen === 'ses-receiving') {
+        setScreen('ses-identities');
+        setShowReceivingRuleForm(false);
+        setReceivingRuleFormData(null);
+        setShowCreateRuleSetForm(false);
+        setStatusMessage(null);
+        setError(null);
       } else if (screen === 'ses-keys') {
         setScreen('ses-identities');
         setSelectedSesIdentity(null);
@@ -1927,6 +2305,8 @@ const CLI = () => {
       showSesDkimModal ||
       showAddSesKey ||
       showSmtpTestForm ||
+      showReceivingRuleForm ||
+      showCreateRuleSetForm ||
       showEc2DetailsModal ||
       showAllocateEipModal ||
       showAssociateEipModal ||
@@ -2057,6 +2437,21 @@ const CLI = () => {
       setSmtpTestFormData={setSmtpTestFormData}
       submitSmtpTest={submitSmtpTest}
       cancelSmtpTest={cancelSmtpTest}
+      sesRuleSets={sesRuleSets}
+      selectedSesRuleSet={selectedSesRuleSet}
+      sesReceiptRules={sesReceiptRules}
+      selectedReceivingIndex={selectedReceivingIndex}
+      showReceivingRuleForm={showReceivingRuleForm}
+      receivingRuleFormMode={receivingRuleFormMode}
+      receivingRuleFormData={receivingRuleFormData}
+      setReceivingRuleFormData={setReceivingRuleFormData}
+      submitReceivingRule={submitReceivingRule}
+      cancelReceivingRule={cancelReceivingRule}
+      showCreateRuleSetForm={showCreateRuleSetForm}
+      newRuleSetName={newRuleSetName}
+      setNewRuleSetName={setNewRuleSetName}
+      submitCreateRuleSet={submitCreateRuleSet}
+      cancelCreateRuleSet={cancelCreateRuleSet}
       ec2Instances={ec2Instances}
       elasticIps={elasticIps}
       selectedEc2Index={selectedEc2Index}

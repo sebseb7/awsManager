@@ -6,7 +6,7 @@ const RESOURCE_TYPES = [
   { id: 'ec2-instances', label: 'EC2 Instances & Elastic IPs (State, IPs, Reboot, Lock)' },
   { id: 'ec2', label: 'EC2 Security Groups (Inbound Rules)' },
   { id: 's3', label: 'S3 Buckets (Buckets & Objects)' },
-  { id: 'ses', label: 'Amazon SES (Domain & Email Identities)' },
+  { id: 'ses', label: 'Amazon SES (Identities, SMTP & Email Receiving)' },
   { id: 'accounts', label: 'Manage AWS Accounts (Add / Edit / Remove)' },
 ];
 
