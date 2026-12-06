@@ -91,7 +91,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_BODY: |
-            ## AWS Domain Manager Desktop ${{ github.ref_name }} (Tauri v2)
+            ## AWS Manager Desktop ${{ github.ref_name }} (Tauri v2)
 
             Native desktop application for managing AWS Route53 DNS records, EC2 Instances & Elastic IPs (with instance state, public/private/Elastic IPs, start/stop/reboot, persistent Reboot Lock protection, Elastic IP allocation/association, Reverse DNS PTR management, and automatic PTR clearing on Elastic IP release), EC2 Security Group inbound rules, S3 buckets & objects (with scoped IAM user creation, key revoke/recreate, multiple read keys & single write key, and QR code export), Amazon SES identities (domains & email addresses with Route53 DKIM/DMARC/inbound MX publishing, email verification resend, per-email SMTP sender keys with QR code export, and integrated SMTP send tester), and 6-digit PIN-encrypted AWS credential profiles (with salted PBKDF2-HMAC-SHA256 PIN hash verification on every launch).
 
@@ -114,7 +114,7 @@ jobs:
               -X POST \
               -f tag_name="${{ github.ref_name }}" \
               -f target_commitish="${{ github.sha }}" \
-              -f name="AWS Domain Manager ${{ github.ref_name }}" \
+              -f name="AWS Manager ${{ github.ref_name }}" \
               -f body="$RELEASE_BODY" \
               -F draft=true \
               -F prerelease=false \

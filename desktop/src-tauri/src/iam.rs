@@ -185,7 +185,7 @@ pub async fn create_bucket_iam_users(
     for (user_name, role) in users_to_create {
         let tag_managed = Tag::builder()
             .key("ManagedBy")
-            .value("aws-domain-manager")
+            .value("awsmanager")
             .build()
             .map_err(|e| format!("Failed building tag: {}", e))?;
         let tag_bucket = Tag::builder()
@@ -546,7 +546,7 @@ pub async fn create_bucket_iam_user(
 
     let tag_managed = Tag::builder()
         .key("ManagedBy")
-        .value("aws-domain-manager")
+        .value("awsmanager")
         .build()
         .map_err(|e| format!("Failed building tag: {}", e))?;
     let tag_bucket = Tag::builder()

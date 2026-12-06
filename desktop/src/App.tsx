@@ -30,7 +30,7 @@ const TITLES: Record<NavSection, string> = {
 const DEFAULT_AUTH_STATUS: AuthStatus = {
   hasPin: false,
   unlocked: true,
-  vaultPath: '~/.aws-domain-manager/auth.enc.json',
+  vaultPath: '~/.awsmanager/auth.enc.json',
   saltPreview: null,
   pinHashPreview: null,
 };
@@ -199,7 +199,7 @@ export function App() {
             <Cloud size={18} />
           </div>
           <div>
-            <div className="brand-title">AWS Domain Manager</div>
+            <div className="brand-title">AWS Manager</div>
             <div className="brand-sub">Desktop v2.5.2</div>
           </div>
         </div>

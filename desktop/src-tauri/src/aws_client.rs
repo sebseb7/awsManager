@@ -42,7 +42,7 @@ pub async fn build_sdk_config(
         profile.secret_access_key,
         session_token,
         None,
-        "aws-domain-manager",
+        "awsmanager",
     );
 
     let config = aws_config::defaults(BehaviorVersion::latest())

@@ -53,7 +53,7 @@ test.beforeEach(async ({ page }) => {
               return {
                 hasPin,
                 unlocked: !hasPin || unlocked,
-                vaultPath: '~/.aws-domain-manager/auth.enc.json',
+                vaultPath: '~/.awsmanager/auth.enc.json',
                 saltPreview: hasPin ? 'a9f3c18b...' : null,
                 pinHashPreview: hasPin ? '7e4d20b8f12c...' : null,
               };
@@ -73,7 +73,7 @@ test.beforeEach(async ({ page }) => {
               return {
                 hasPin,
                 unlocked: false,
-                vaultPath: '~/.aws-domain-manager/auth.enc.json',
+                vaultPath: '~/.awsmanager/auth.enc.json',
                 saltPreview: hasPin ? 'a9f3c18b...' : null,
                 pinHashPreview: hasPin ? '7e4d20b8f12c...' : null,
               };
@@ -431,6 +431,8 @@ test('Desktop App: Route53, EC2, S3 IAM Keys (multiple read / single write), QR 
   page,
 }) => {
   await page.goto('/');
+  await expect(page).toHaveTitle('AWS Manager');
+  await expect(page.locator('.brand-title')).toHaveText('AWS Manager');
 
   // 0. App launch asks for 6-digit PIN -> verify wrong PIN rejected by salted hash, then unlock
   await expect(page.getByText('Unlock PIN-Encrypted Auth Vault')).toBeVisible();

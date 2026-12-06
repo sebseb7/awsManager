@@ -1,11 +1,11 @@
-# AWS Domain Manager
+# AWS Manager
 
 [![CI Build](https://github.com/sebseb7/awsManager/actions/workflows/ci.yml/badge.svg)](https://github.com/sebseb7/awsManager/actions/workflows/ci.yml)
 [![Release Desktop App](https://github.com/sebseb7/awsManager/actions/workflows/release.yml/badge.svg)](https://github.com/sebseb7/awsManager/actions/workflows/release.yml)
 
 **Download Desktop App (v2.5.2):**
-- **macOS (Apple Silicon `.dmg`):** [AWS Domain Manager_2.5.2_aarch64.dmg](https://github.com/sebseb7/awsManager/releases/download/v2.5.2/AWS.Domain.Manager_2.5.2_aarch64.dmg)
-- **Windows (x64 `.exe`):** [AWS Domain Manager_2.5.2_x64-setup.exe](https://github.com/sebseb7/awsManager/releases/download/v2.5.2/AWS.Domain.Manager_2.5.2_x64-setup.exe)
+- **macOS (Apple Silicon `.dmg`):** [Download v2.5.2 (aarch64 .dmg)](https://github.com/sebseb7/awsManager/releases/download/v2.5.2/AWS.Domain.Manager_2.5.2_aarch64.dmg)
+- **Windows (x64 `.exe`):** [Download v2.5.2 (x64 .exe)](https://github.com/sebseb7/awsManager/releases/download/v2.5.2/AWS.Domain.Manager_2.5.2_x64-setup.exe)
 
 A terminal-based and native desktop UI tool for managing AWS Route53, EC2 Instances & Elastic IPs (with Reboot Lock protection), EC2 Security Groups, S3 Buckets (with scoped IAM key management), Amazon SES Identities (domains & email addresses), and AWS credential profiles across multiple accounts.
 
@@ -88,7 +88,7 @@ npm i . && npm run build && npm run start
   - Highlights unverified email identities with an **Action required** inbox verification banner and one-click **Resend** verification email action
   - Manages multiple per-email **SMTP Sender Keys** (`AmazonSesSendingAccess` IAM users under `/ses-smtp-users/`, scoped to `ses:FromAddress`) with SigV4-derived SMTP passwords, rotation, revocation, and an integrated **SMTP Send Tester** (`lettre` in Desktop, `nodemailer` in TUI)
 - **AWS Account Management & 6-Digit PIN-Encrypted Auth Vault** — Add, edit, and remove AWS credential profiles directly from the tool, with an interactive **Minimum IAM Permissions** policy generator:
-  - **PIN-Only Encrypted Storage**: Auth data is stored exclusively encrypted in `~/.aws-domain-manager/auth.enc.json` (never in plaintext on disk)
+  - **PIN-Only Encrypted Storage**: Auth data is stored exclusively encrypted in `~/.awsmanager/auth.enc.json` (never in plaintext on disk; existing `~/.aws-domain-manager/auth.enc.json` vaults are migrated automatically)
   - **Salted PIN Hash Verification**: When the first account is created, the app prompts for a **6-digit PIN**, generates a random 16-byte cryptographic salt, stores a salted PBKDF2-HMAC-SHA256 verification hash (`pinHash`) to immediately verify whether an entered PIN is correct, and asks for that 6-digit PIN on every launch of the app
 - Terminal UI with keyboard navigation and native Desktop App (Tauri v2)
 
@@ -154,7 +154,7 @@ Resource Selection
 ## Requirements
 
 - Node.js 18+
-- AWS credentials added via **Manage AWS Accounts** (encrypted with a 6-digit PIN and salted PIN hash in `~/.aws-domain-manager/auth.enc.json`)
+- AWS credentials added via **Manage AWS Accounts** (encrypted with a 6-digit PIN and salted PIN hash in `~/.awsmanager/auth.enc.json`)
 
 ## Minimum IAM Permissions (Least Privilege)
 

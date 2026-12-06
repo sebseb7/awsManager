@@ -89,7 +89,7 @@ pub async fn get_bucket_region(profile: &str, bucket_name: &str) -> Result<Strin
     Ok(fallback_region)
 }
 
-async fn client_for_bucket(profile: &str, bucket_name: &str) -> Result<Client, String> {
+pub async fn client_for_bucket(profile: &str, bucket_name: &str) -> Result<Client, String> {
     let base_config = build_sdk_config(profile, None).await?;
     let base_client = Client::new(&base_config);
 

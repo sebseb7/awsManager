@@ -180,7 +180,7 @@ export const renderInkToAnsi = async (element, { columns = 104, rows = 36 } = {}
 /**
  * Render ANSI output inside a styled terminal window via Playwright and save a PNG screenshot.
  */
-export const screenshotAnsiTerminal = async (page, ansiText, outputPath, title = 'aws-domain-manager — TUI') => {
+export const screenshotAnsiTerminal = async (page, ansiText, outputPath, title = 'awsmanager — TUI') => {
   const htmlContent = ansiToHtml(ansiText);
   const fullHtml = `<!DOCTYPE html>
 <html>

@@ -5,6 +5,7 @@ mod profiles;
 mod route53;
 mod s3;
 mod ses;
+mod ses_receiving;
 mod ses_smtp;
 
 use ec2::{AddRuleInput, Ec2InstanceDto, ElasticIpDto, InboundRuleDto, SecurityGroupDto};
@@ -13,6 +14,9 @@ use profiles::{AccountInput, AuthStatus, AwsProfile};
 use route53::{DnsRecordDto, HostedZoneDto, RecordInput};
 use s3::{BucketDto, S3ObjectDto};
 use ses::SesIdentityDto;
+use ses_receiving::{
+    SesReceiptRuleInput, SesReceiptRuleSetDetailDto, SesReceiptRuleSetSummaryDto,
+};
 use ses_smtp::{CreatedSesSenderKeyDto, SesSenderKeyUserDto, SmtpTestSendInput};
 
 #[tauri::command]
@@ -374,6 +378,100 @@ async fn test_ses_smtp_send(input: SmtpTestSendInput) -> Result<String, String> 
     ses_smtp::test_ses_smtp_send(input).await
 }
 
+#[tauri::command]
+async fn list_ses_receipt_rule_sets(
+    profile: String,
+) -> Result<Vec<SesReceiptRuleSetSummaryDto>, String> {
+    ses_receiving::list_ses_receipt_rule_sets(&profile).await
+}
+
+#[tauri::command]
+async fn describe_ses_receipt_rule_set(
+    profile: String,
+    rule_set_name: String,
+) -> Result<SesReceiptRuleSetDetailDto, String> {
+    ses_receiving::describe_ses_receipt_rule_set(&profile, &rule_set_name).await
+}
+
+#[tauri::command]
+async fn create_ses_receipt_rule_set(
+    profile: String,
+    rule_set_name: String,
+    set_active: bool,
+) -> Result<String, String> {
+    ses_receiving::create_ses_receipt_rule_set(&profile, &rule_set_name, set_active).await
+}
+
+#[tauri::command]
+async fn set_active_ses_receipt_rule_set(
+    profile: String,
+    rule_set_name: Option<String>,
+) -> Result<String, String> {
+    ses_receiving::set_active_ses_receipt_rule_set(&profile, rule_set_name.as_deref()).await
+}
+
+#[tauri::command]
+async fn delete_ses_receipt_rule_set(
+    profile: String,
+    rule_set_name: String,
+) -> Result<String, String> {
+    ses_receiving::delete_ses_receipt_rule_set(&profile, &rule_set_name).await
+}
+
+#[tauri::command]
+async fn create_ses_receipt_rule(
+    profile: String,
+    rule_set_name: String,
+    input: SesReceiptRuleInput,
+) -> Result<String, String> {
+    ses_receiving::create_ses_receipt_rule(&profile, &rule_set_name, input).await
+}
+
+#[tauri::command]
+async fn update_ses_receipt_rule(
+    profile: String,
+    rule_set_name: String,
+    input: SesReceiptRuleInput,
+) -> Result<String, String> {
+    ses_receiving::update_ses_receipt_rule(&profile, &rule_set_name, input).await
+}
+
+#[tauri::command]
+async fn toggle_ses_receipt_rule(
+    profile: String,
+    rule_set_name: String,
+    rule_name: String,
+    enabled: bool,
+) -> Result<String, String> {
+    ses_receiving::toggle_ses_receipt_rule(&profile, &rule_set_name, &rule_name, enabled).await
+}
+
+#[tauri::command]
+async fn delete_ses_receipt_rule(
+    profile: String,
+    rule_set_name: String,
+    rule_name: String,
+) -> Result<String, String> {
+    ses_receiving::delete_ses_receipt_rule(&profile, &rule_set_name, &rule_name).await
+}
+
+#[tauri::command]
+async fn reorder_ses_receipt_rule_set(
+    profile: String,
+    rule_set_name: String,
+    rule_names: Vec<String>,
+) -> Result<String, String> {
+    ses_receiving::reorder_ses_receipt_rule_set(&profile, &rule_set_name, rule_names).await
+}
+
+#[tauri::command]
+async fn ensure_ses_s3_bucket_policy(
+    profile: String,
+    bucket_name: String,
+) -> Result<String, String> {
+    ses_receiving::ensure_ses_s3_bucket_policy(&profile, &bucket_name).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -429,7 +527,18 @@ pub fn run() {
             create_ses_sender_key,
             recreate_ses_sender_key,
             revoke_ses_sender_key,
-            test_ses_smtp_send
+            test_ses_smtp_send,
+            list_ses_receipt_rule_sets,
+            describe_ses_receipt_rule_set,
+            create_ses_receipt_rule_set,
+            set_active_ses_receipt_rule_set,
+            delete_ses_receipt_rule_set,
+            create_ses_receipt_rule,
+            update_ses_receipt_rule,
+            toggle_ses_receipt_rule,
+            delete_ses_receipt_rule,
+            reorder_ses_receipt_rule_set,
+            ensure_ses_s3_bucket_policy
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

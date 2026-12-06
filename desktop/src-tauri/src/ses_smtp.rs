@@ -450,7 +450,7 @@ pub async fn create_ses_sender_key(
 
     let tag_managed = Tag::builder()
         .key("ManagedBy")
-        .value("aws-domain-manager")
+        .value("awsmanager")
         .build()
         .map_err(|e| format!("Failed building tag: {}", e))?;
     let tag_identity = Tag::builder()

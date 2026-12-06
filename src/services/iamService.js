@@ -191,7 +191,7 @@ export const createBucketIamUsers = async (account, bucketName, accessMode, cust
           UserName: userName,
           Path: BUCKET_USER_PATH,
           Tags: [
-            { Key: 'ManagedBy', Value: 'aws-domain-manager' },
+            { Key: 'ManagedBy', Value: 'awsmanager' },
             { Key: 'S3Bucket', Value: bucketName },
             { Key: 'S3Access', Value: role },
           ],
@@ -449,7 +449,7 @@ export const createBucketIamUser = async (account, bucketName, role, customUserN
         UserName: userName,
         Path: BUCKET_USER_PATH,
         Tags: [
-          { Key: 'ManagedBy', Value: 'aws-domain-manager' },
+          { Key: 'ManagedBy', Value: 'awsmanager' },
           { Key: 'S3Bucket', Value: bucketName },
           { Key: 'S3Access', Value: role },
         ],

@@ -271,7 +271,7 @@ export const createSesSenderKey = async (account, identityName, customUserName =
         UserName: userName,
         Path: SES_SMTP_USER_PATH,
         Tags: [
-          { Key: 'ManagedBy', Value: 'aws-domain-manager' },
+          { Key: 'ManagedBy', Value: 'awsmanager' },
           { Key: 'SesIdentity', Value: trimmedIdentity.toLowerCase() },
           { Key: 'SesRegion', Value: sesRegion },
         ],

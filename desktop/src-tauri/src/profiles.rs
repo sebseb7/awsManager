@@ -18,7 +18,9 @@ const DEFAULT_REGION: &str = "us-east-1";
 const PBKDF2_ITERATIONS: u32 = 100_000;
 const VAULT_VERSION: u32 = 1;
 const KDF_NAME: &str = "pbkdf2-hmac-sha256";
-pub const VAULT_DISPLAY_PATH: &str = "~/.aws-domain-manager/auth.enc.json";
+const CRYPTO_PREFIX_CURRENT: &str = "awsmanager";
+const CRYPTO_PREFIX_LEGACY: &str = "aws-domain-manager";
+pub const VAULT_DISPLAY_PATH: &str = "~/.awsmanager/auth.enc.json";
 
 #[derive(Debug, Clone)]
 struct UnlockedSession {
@@ -106,30 +108,70 @@ pub struct AuthStatus {
 struct VaultPaths {
     vault_dir: PathBuf,
     vault_file: PathBuf,
+    legacy_vault_file: Option<PathBuf>,
+}
+
+fn is_default_vault_location(custom_dir: Option<&Path>) -> bool {
+    custom_dir.is_none()
+        && std::env::var("AWSMANAGER_DIR").is_err()
+        && std::env::var("AWS_DOMAIN_MANAGER_DIR").is_err()
 }
 
 fn get_vault_paths(custom_dir: Option<&Path>) -> Result<VaultPaths, String> {
-    let vault_dir = if let Some(dir) = custom_dir {
-        dir.to_path_buf()
-    } else if let Ok(env_dir) = std::env::var("AWS_DOMAIN_MANAGER_DIR") {
+    let (vault_dir, legacy_vault_file) = if let Some(dir) = custom_dir {
+        (dir.to_path_buf(), None)
+    } else if let Ok(env_dir) = std::env::var("AWSMANAGER_DIR") {
         let trimmed = env_dir.trim();
         if !trimmed.is_empty() {
-            PathBuf::from(trimmed)
+            (PathBuf::from(trimmed), None)
         } else {
             let home =
                 dirs::home_dir().ok_or_else(|| "Could not determine home directory.".to_string())?;
-            home.join(".aws-domain-manager")
+            (
+                home.join(".awsmanager"),
+                Some(home.join(".aws-domain-manager").join("auth.enc.json")),
+            )
+        }
+    } else if let Ok(env_dir) = std::env::var("AWS_DOMAIN_MANAGER_DIR") {
+        let trimmed = env_dir.trim();
+        if !trimmed.is_empty() {
+            (PathBuf::from(trimmed), None)
+        } else {
+            let home =
+                dirs::home_dir().ok_or_else(|| "Could not determine home directory.".to_string())?;
+            (
+                home.join(".awsmanager"),
+                Some(home.join(".aws-domain-manager").join("auth.enc.json")),
+            )
         }
     } else {
         let home =
             dirs::home_dir().ok_or_else(|| "Could not determine home directory.".to_string())?;
-        home.join(".aws-domain-manager")
+        (
+            home.join(".awsmanager"),
+            Some(home.join(".aws-domain-manager").join("auth.enc.json")),
+        )
     };
 
     Ok(VaultPaths {
         vault_file: vault_dir.join("auth.enc.json"),
         vault_dir,
+        legacy_vault_file,
     })
+}
+
+fn resolve_read_vault_file(paths: &VaultPaths) -> Option<(&Path, bool)> {
+    if paths.vault_file.exists() {
+        Some((paths.vault_file.as_path(), false))
+    } else if let Some(ref legacy) = paths.legacy_vault_file {
+        if legacy.exists() {
+            Some((legacy.as_path(), true))
+        } else {
+            None
+        }
+    } else {
+        None
+    }
 }
 
 /// Read ~/.aws/config regions and ~/.aws/credentials profiles (if present) so existing user
@@ -330,23 +372,30 @@ fn pbkdf2_hmac_sha256(pin: &[u8], salt: &[u8], iterations: u32) -> [u8; 32] {
     t
 }
 
-fn derive_pin_hash(master_key: &[u8; 32], salt: &[u8]) -> [u8; 32] {
-    hmac_sha256(master_key, &[b"aws-domain-manager:pin-hash:v1:", salt])
+fn derive_pin_hash_with_prefix(master_key: &[u8; 32], salt: &[u8], prefix: &str) -> [u8; 32] {
+    let label = format!("{}:pin-hash:v1:", prefix);
+    hmac_sha256(master_key, &[label.as_bytes(), salt])
 }
 
-fn derive_enc_key(master_key: &[u8; 32], salt: &[u8]) -> [u8; 32] {
-    hmac_sha256(master_key, &[b"aws-domain-manager:enc-key:v1:", salt])
+fn derive_enc_key_with_prefix(master_key: &[u8; 32], salt: &[u8], prefix: &str) -> [u8; 32] {
+    let label = format!("{}:enc-key:v1:", prefix);
+    hmac_sha256(master_key, &[label.as_bytes(), salt])
 }
 
-fn derive_mac_key(master_key: &[u8; 32], salt: &[u8]) -> [u8; 32] {
-    hmac_sha256(master_key, &[b"aws-domain-manager:mac-key:v1:", salt])
+fn derive_mac_key_with_prefix(master_key: &[u8; 32], salt: &[u8], prefix: &str) -> [u8; 32] {
+    let label = format!("{}:mac-key:v1:", prefix);
+    hmac_sha256(master_key, &[label.as_bytes(), salt])
 }
 
-fn compute_mac(mac_key: &[u8; 32], salt: &[u8], iv: &[u8], ciphertext: &[u8]) -> [u8; 32] {
-    hmac_sha256(
-        mac_key,
-        &[b"aws-domain-manager:mac:v1:", salt, iv, ciphertext],
-    )
+fn compute_mac_with_prefix(
+    mac_key: &[u8; 32],
+    salt: &[u8],
+    iv: &[u8],
+    ciphertext: &[u8],
+    prefix: &str,
+) -> [u8; 32] {
+    let label = format!("{}:mac:v1:", prefix);
+    hmac_sha256(mac_key, &[label.as_bytes(), salt, iv, ciphertext])
 }
 
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
@@ -457,10 +506,11 @@ fn write_vault_file(paths: &VaultPaths, vault: &EncryptedVault) -> Result<(), St
     Ok(())
 }
 
-fn encrypt_profiles_to_vault(
+fn encrypt_profiles_to_vault_with_prefix(
     profiles: &[StoredProfile],
     pin: &str,
     existing_salt: Option<&[u8]>,
+    prefix: &str,
 ) -> Result<EncryptedVault, String> {
     let valid_pin = validate_pin(pin)?;
     let salt_bytes: Vec<u8> = match existing_salt {
@@ -470,14 +520,14 @@ fn encrypt_profiles_to_vault(
     let iv_bytes = random_bytes_16();
 
     let master_key = pbkdf2_hmac_sha256(valid_pin.as_bytes(), &salt_bytes, PBKDF2_ITERATIONS);
-    let pin_hash = derive_pin_hash(&master_key, &salt_bytes);
-    let enc_key = derive_enc_key(&master_key, &salt_bytes);
-    let mac_key = derive_mac_key(&master_key, &salt_bytes);
+    let pin_hash = derive_pin_hash_with_prefix(&master_key, &salt_bytes, prefix);
+    let enc_key = derive_enc_key_with_prefix(&master_key, &salt_bytes, prefix);
+    let mac_key = derive_mac_key_with_prefix(&master_key, &salt_bytes, prefix);
 
     let plaintext = serde_json::to_vec(profiles)
         .map_err(|e| format!("Failed to encode profiles payload: {}", e))?;
     let ciphertext = xor_keystream(&enc_key, &iv_bytes, &plaintext);
-    let mac = compute_mac(&mac_key, &salt_bytes, &iv_bytes, &ciphertext);
+    let mac = compute_mac_with_prefix(&mac_key, &salt_bytes, &iv_bytes, &ciphertext, prefix);
 
     Ok(EncryptedVault {
         version: VAULT_VERSION,
@@ -489,6 +539,14 @@ fn encrypt_profiles_to_vault(
         ciphertext: BASE64.encode(&ciphertext),
         mac: BASE64.encode(mac),
     })
+}
+
+fn encrypt_profiles_to_vault(
+    profiles: &[StoredProfile],
+    pin: &str,
+    existing_salt: Option<&[u8]>,
+) -> Result<EncryptedVault, String> {
+    encrypt_profiles_to_vault_with_prefix(profiles, pin, existing_salt, CRYPTO_PREFIX_CURRENT)
 }
 
 pub fn verify_pin_against_vault(vault: &EncryptedVault, pin: &str) -> Result<bool, String> {
@@ -506,14 +564,18 @@ pub fn verify_pin_against_vault(vault: &EncryptedVault, pin: &str) -> Result<boo
     };
 
     let master_key = pbkdf2_hmac_sha256(valid_pin.as_bytes(), &salt, iterations);
-    let computed_pin_hash = derive_pin_hash(&master_key, &salt);
-    Ok(constant_time_eq(&computed_pin_hash, &stored_pin_hash))
+    let current_pin_hash = derive_pin_hash_with_prefix(&master_key, &salt, CRYPTO_PREFIX_CURRENT);
+    if constant_time_eq(&current_pin_hash, &stored_pin_hash) {
+        return Ok(true);
+    }
+    let legacy_pin_hash = derive_pin_hash_with_prefix(&master_key, &salt, CRYPTO_PREFIX_LEGACY);
+    Ok(constant_time_eq(&legacy_pin_hash, &stored_pin_hash))
 }
 
 fn decrypt_profiles_from_vault(
     vault: &EncryptedVault,
     pin: &str,
-) -> Result<(Vec<StoredProfile>, Vec<u8>), String> {
+) -> Result<(Vec<StoredProfile>, Vec<u8>, bool), String> {
     let valid_pin = validate_pin(pin)?;
     let salt = BASE64
         .decode(vault.salt.trim())
@@ -538,15 +600,21 @@ fn decrypt_profiles_from_vault(
     };
 
     let master_key = pbkdf2_hmac_sha256(valid_pin.as_bytes(), &salt, iterations);
-    let computed_pin_hash = derive_pin_hash(&master_key, &salt);
+    let current_pin_hash = derive_pin_hash_with_prefix(&master_key, &salt, CRYPTO_PREFIX_CURRENT);
+    let (matched_prefix, used_legacy_crypto) = if constant_time_eq(&current_pin_hash, &stored_pin_hash) {
+        (CRYPTO_PREFIX_CURRENT, false)
+    } else {
+        let legacy_pin_hash = derive_pin_hash_with_prefix(&master_key, &salt, CRYPTO_PREFIX_LEGACY);
+        if constant_time_eq(&legacy_pin_hash, &stored_pin_hash) {
+            (CRYPTO_PREFIX_LEGACY, true)
+        } else {
+            return Err("Incorrect 6-digit PIN. Salted PIN hash verification failed.".to_string());
+        }
+    };
 
-    if !constant_time_eq(&computed_pin_hash, &stored_pin_hash) {
-        return Err("Incorrect 6-digit PIN. Salted PIN hash verification failed.".to_string());
-    }
-
-    let enc_key = derive_enc_key(&master_key, &salt);
-    let mac_key = derive_mac_key(&master_key, &salt);
-    let computed_mac = compute_mac(&mac_key, &salt, &iv, &ciphertext);
+    let enc_key = derive_enc_key_with_prefix(&master_key, &salt, matched_prefix);
+    let mac_key = derive_mac_key_with_prefix(&master_key, &salt, matched_prefix);
+    let computed_mac = compute_mac_with_prefix(&mac_key, &salt, &iv, &ciphertext, matched_prefix);
 
     if !constant_time_eq(&computed_mac, &stored_mac) {
         return Err("Encrypted auth data integrity check (HMAC) failed.".to_string());
@@ -556,12 +624,12 @@ fn decrypt_profiles_from_vault(
     let stored: Vec<StoredProfile> = serde_json::from_slice(&plaintext)
         .map_err(|e| format!("Failed to decode decrypted auth data: {}", e))?;
 
-    Ok((stored, salt))
+    Ok((stored, salt, used_legacy_crypto))
 }
 
 pub fn get_auth_status_in(custom_dir: Option<&Path>) -> Result<AuthStatus, String> {
     let paths = get_vault_paths(custom_dir)?;
-    if !paths.vault_file.exists() {
+    let Some((read_path, _)) = resolve_read_vault_file(&paths) else {
         return Ok(AuthStatus {
             has_pin: false,
             unlocked: true,
@@ -569,9 +637,9 @@ pub fn get_auth_status_in(custom_dir: Option<&Path>) -> Result<AuthStatus, Strin
             salt_preview: None,
             pin_hash_preview: None,
         });
-    }
+    };
 
-    let vault = read_vault_file(&paths.vault_file)?;
+    let vault = read_vault_file(read_path)?;
     let unlocked = match get_unlocked_session() {
         Some(ref session) if session.vault_mac == vault.mac => true,
         Some(ref session) => verify_pin_against_vault(&vault, &session.pin).unwrap_or(false),
@@ -594,23 +662,28 @@ pub fn get_auth_status() -> Result<AuthStatus, String> {
 pub fn unlock_with_pin_in(pin: &str, custom_dir: Option<&Path>) -> Result<Vec<AwsProfile>, String> {
     let valid_pin = validate_pin(pin)?;
     let paths = get_vault_paths(custom_dir)?;
-    if !paths.vault_file.exists() {
+    let Some((read_path, is_legacy_path)) = resolve_read_vault_file(&paths) else {
         set_unlocked_session(Some(UnlockedSession {
             pin: valid_pin,
             vault_mac: String::new(),
             profiles: Vec::new(),
         }));
         return Ok(Vec::new());
-    }
+    };
 
-    let mut vault = read_vault_file(&paths.vault_file)?;
-    let (mut stored, salt) = decrypt_profiles_from_vault(&vault, &valid_pin)?;
+    let mut vault = read_vault_file(read_path)?;
+    let (mut stored, salt, used_legacy_crypto) = decrypt_profiles_from_vault(&vault, &valid_pin)?;
 
     // In real app mode, reconcile region from ~/.aws/config and any unmigrated ~/.aws/credentials profiles
-    if custom_dir.is_none() && std::env::var("AWS_DOMAIN_MANAGER_DIR").is_err() {
-        if reconcile_with_legacy_aws(&mut stored) {
-            if let Ok(updated_vault) = encrypt_profiles_to_vault(&stored, &valid_pin, Some(&salt)) {
-                let _ = write_vault_file(&paths, &updated_vault);
+    let reconciled = if is_default_vault_location(custom_dir) {
+        reconcile_with_legacy_aws(&mut stored)
+    } else {
+        false
+    };
+
+    if reconciled || is_legacy_path || used_legacy_crypto {
+        if let Ok(updated_vault) = encrypt_profiles_to_vault(&stored, &valid_pin, Some(&salt)) {
+            if write_vault_file(&paths, &updated_vault).is_ok() {
                 vault = updated_vault;
             }
         }
@@ -640,20 +713,20 @@ pub fn lock_auth_session() -> Result<AuthStatus, String> {
 
 pub fn get_aws_profiles_in(custom_dir: Option<&Path>) -> Result<Vec<AwsProfile>, String> {
     let paths = get_vault_paths(custom_dir)?;
-    if !paths.vault_file.exists() {
+    let Some((read_path, _)) = resolve_read_vault_file(&paths) else {
         return Ok(Vec::new());
-    }
+    };
 
     let session = get_unlocked_session().ok_or_else(|| {
         "Auth vault is locked. Enter your 6-digit PIN to unlock.".to_string()
     })?;
 
-    let vault = read_vault_file(&paths.vault_file)?;
+    let vault = read_vault_file(read_path)?;
     if session.vault_mac == vault.mac {
         return Ok(session.profiles);
     }
 
-    let (stored, _) = decrypt_profiles_from_vault(&vault, &session.pin)?;
+    let (stored, _, _) = decrypt_profiles_from_vault(&vault, &session.pin)?;
     let profiles = to_aws_profiles(stored);
     set_unlocked_session(Some(UnlockedSession {
         pin: session.pin,
@@ -707,8 +780,9 @@ pub fn add_aws_profile_in(
     }
 
     let paths = get_vault_paths(custom_dir)?;
+    let existing_read_path = resolve_read_vault_file(&paths).map(|(p, _)| p.to_path_buf());
 
-    if !paths.vault_file.exists() {
+    let Some(read_path) = existing_read_path else {
         // First account being created in the app: require a 6-digit PIN!
         let raw_pin = input
             .pin
@@ -731,7 +805,7 @@ pub fn add_aws_profile_in(
             session_token,
         }];
 
-        if custom_dir.is_none() && std::env::var("AWS_DOMAIN_MANAGER_DIR").is_err() {
+        if is_default_vault_location(custom_dir) {
             let _ = reconcile_with_legacy_aws(&mut stored);
         }
 
@@ -744,7 +818,7 @@ pub fn add_aws_profile_in(
             profiles: profiles.clone(),
         }));
         return Ok(profiles);
-    }
+    };
 
     // Vault already exists: use session PIN (or input.pin if provided)
     let active_pin = match input
@@ -759,8 +833,8 @@ pub fn add_aws_profile_in(
             .ok_or_else(|| "Auth vault is locked. Enter your 6-digit PIN to unlock.".to_string())?,
     };
 
-    let existing_vault = read_vault_file(&paths.vault_file)?;
-    let (mut stored, salt) = decrypt_profiles_from_vault(&existing_vault, &active_pin)?;
+    let existing_vault = read_vault_file(&read_path)?;
+    let (mut stored, salt, _) = decrypt_profiles_from_vault(&existing_vault, &active_pin)?;
 
     if stored.iter().any(|p| p.profile == profile_name) {
         return Err(format!("Profile \"{}\" already exists.", profile_name));
@@ -815,16 +889,16 @@ pub fn update_aws_profile_in(
     }
 
     let paths = get_vault_paths(custom_dir)?;
-    if !paths.vault_file.exists() {
+    let Some((read_path, _)) = resolve_read_vault_file(&paths) else {
         return Err(format!("Profile \"{}\" not found.", original_profile_name));
-    }
+    };
 
     let active_pin = get_unlocked_session()
         .map(|s| s.pin)
         .ok_or_else(|| "Auth vault is locked. Enter your 6-digit PIN to unlock.".to_string())?;
 
-    let existing_vault = read_vault_file(&paths.vault_file)?;
-    let (mut stored, salt) = decrypt_profiles_from_vault(&existing_vault, &active_pin)?;
+    let existing_vault = read_vault_file(read_path)?;
+    let (mut stored, salt, _) = decrypt_profiles_from_vault(&existing_vault, &active_pin)?;
 
     if !stored.iter().any(|p| p.profile == original_profile_name) {
         return Err(format!("Profile \"{}\" not found.", original_profile_name));
@@ -873,21 +947,28 @@ pub fn remove_aws_profile_in(
     custom_dir: Option<&Path>,
 ) -> Result<Vec<AwsProfile>, String> {
     let paths = get_vault_paths(custom_dir)?;
-    if !paths.vault_file.exists() {
+    let Some((read_path, is_legacy_path)) =
+        resolve_read_vault_file(&paths).map(|(p, is_leg)| (p.to_path_buf(), is_leg))
+    else {
         return Ok(Vec::new());
-    }
+    };
 
     let active_pin = get_unlocked_session()
         .map(|s| s.pin)
         .ok_or_else(|| "Auth vault is locked. Enter your 6-digit PIN to unlock.".to_string())?;
 
-    let existing_vault = read_vault_file(&paths.vault_file)?;
-    let (mut stored, salt) = decrypt_profiles_from_vault(&existing_vault, &active_pin)?;
+    let existing_vault = read_vault_file(&read_path)?;
+    let (mut stored, salt, _) = decrypt_profiles_from_vault(&existing_vault, &active_pin)?;
 
     stored.retain(|p| p.profile != profile_name);
 
     if stored.is_empty() {
-        let _ = fs::remove_file(&paths.vault_file);
+        if paths.vault_file.exists() {
+            let _ = fs::remove_file(&paths.vault_file);
+        }
+        if is_legacy_path && read_path.exists() {
+            let _ = fs::remove_file(&read_path);
+        }
         set_unlocked_session(None);
         return Ok(Vec::new());
     }
@@ -912,15 +993,25 @@ pub fn remove_aws_profile(profile_name: &str) -> Result<Vec<AwsProfile>, String>
 mod tests {
     use super::*;
 
+    static TEST_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+
+    fn lock_test_session() -> std::sync::MutexGuard<'static, ()> {
+        TEST_LOCK
+            .get_or_init(|| Mutex::new(()))
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
     #[test]
     fn test_pin_validation_and_salted_hash_encryption() {
+        let _guard = lock_test_session();
         assert!(validate_pin("12345").is_err());
         assert!(validate_pin("1234567").is_err());
         assert!(validate_pin("12345a").is_err());
         assert_eq!(validate_pin(" 482910 ").unwrap(), "482910");
 
         let temp_dir = std::env::temp_dir().join(format!(
-            "aws-domain-manager-test-{}",
+            "awsmanager-test-{}",
             random_bytes_16()
                 .iter()
                 .map(|b| format!("{:02x}", b))
@@ -987,6 +1078,55 @@ mod tests {
         let unlocked_profiles = unlock_with_pin_in("482910", Some(&temp_dir)).unwrap();
         assert_eq!(unlocked_profiles.len(), 1);
         assert_eq!(unlocked_profiles[0].access_key_id, "AKIAIOSFODNN7EXAMPLE");
+
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_legacy_vault_decrypt_and_auto_migration() {
+        let _guard = lock_test_session();
+        let temp_dir = std::env::temp_dir().join(format!(
+            "awsmanager-legacy-test-{}",
+            random_bytes_16()
+                .iter()
+                .map(|b| format!("{:02x}", b))
+                .collect::<String>()
+        ));
+        set_unlocked_session(None);
+
+        let legacy_profiles = vec![StoredProfile {
+            profile: "legacy-prod".to_string(),
+            region: "eu-central-1".to_string(),
+            access_key_id: "AKIALEGACY000000001".to_string(),
+            secret_access_key: "legacySecretKeyExample0000000000000001".to_string(),
+            session_token: String::new(),
+        }];
+        let legacy_vault = encrypt_profiles_to_vault_with_prefix(
+            &legacy_profiles,
+            "482910",
+            None,
+            CRYPTO_PREFIX_LEGACY,
+        )
+        .unwrap();
+        let paths = get_vault_paths(Some(&temp_dir)).unwrap();
+        write_vault_file(&paths, &legacy_vault).unwrap();
+
+        assert!(verify_pin_against_vault(&legacy_vault, "482910").unwrap());
+        assert!(!verify_pin_against_vault(&legacy_vault, "000000").unwrap());
+
+        let unlocked = unlock_with_pin_in("482910", Some(&temp_dir)).unwrap();
+        assert_eq!(unlocked.len(), 1);
+        assert_eq!(unlocked[0].profile, "legacy-prod");
+        assert_eq!(unlocked[0].access_key_id, "AKIALEGACY000000001");
+
+        // File on disk should have been re-encrypted with CRYPTO_PREFIX_CURRENT
+        let migrated_vault = read_vault_file(&paths.vault_file).unwrap();
+        let salt = BASE64.decode(migrated_vault.salt.trim()).unwrap();
+        let master_key = pbkdf2_hmac_sha256(b"482910", &salt, migrated_vault.iterations);
+        let expected_current_hash =
+            derive_pin_hash_with_prefix(&master_key, &salt, CRYPTO_PREFIX_CURRENT);
+        let stored_pin_hash = BASE64.decode(migrated_vault.pin_hash.trim()).unwrap();
+        assert!(constant_time_eq(&expected_current_hash, &stored_pin_hash));
 
         let _ = fs::remove_dir_all(&temp_dir);
     }

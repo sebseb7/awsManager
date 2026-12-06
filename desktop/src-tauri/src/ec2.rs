@@ -250,7 +250,11 @@ fn find_tag_value(tags: &[Tag], key: &str) -> Option<String> {
 }
 
 fn is_reboot_locked_from_tags(tags: &[Tag]) -> bool {
-    for key in ["RebootLock", "aws-domain-manager:reboot-lock"] {
+    for key in [
+        "RebootLock",
+        "awsmanager:reboot-lock",
+        "aws-domain-manager:reboot-lock",
+    ] {
         if let Some(val) = find_tag_value(tags, key) {
             let lower = val.to_ascii_lowercase();
             if lower == "true" || lower == "1" || lower == "yes" || lower == "locked" {
@@ -525,12 +529,14 @@ pub async fn set_ec2_reboot_lock(
         ))
     } else {
         let tag1 = Tag::builder().key("RebootLock").build();
-        let tag2 = Tag::builder().key("aws-domain-manager:reboot-lock").build();
+        let tag2 = Tag::builder().key("awsmanager:reboot-lock").build();
+        let tag3 = Tag::builder().key("aws-domain-manager:reboot-lock").build();
         client
             .delete_tags()
             .resources(instance_id)
             .tags(tag1)
             .tags(tag2)
+            .tags(tag3)
             .send()
             .await
             .map_err(|e| {

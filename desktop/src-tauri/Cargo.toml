@@ -1,12 +1,12 @@
 [package]
-name = "aws-domain-manager"
+name = "awsmanager"
 version = "2.5.2"
 description = "Desktop UI for managing AWS Route53, EC2 Security Groups, S3 Buckets, and AWS Profiles"
 authors = ["sebseb7"]
 edition = "2021"
 
 [lib]
-name = "aws_domain_manager_lib"
+name = "awsmanager_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
@@ -27,6 +27,8 @@ aws-sdk-ec2 = "1"
 aws-sdk-s3 = "1"
 aws-sdk-iam = "1"
 aws-sdk-sesv2 = "1"
+aws-sdk-ses = "1"
+aws-sdk-sts = "1"
 base64 = "0.23"
 hmac = "0.13"
 sha2 = "0.11"

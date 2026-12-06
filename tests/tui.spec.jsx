@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'fs';
+import crypto from 'crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import React from 'react';
@@ -6,6 +7,7 @@ import { test, expect } from '@playwright/test';
 import App from '../src/components/App.jsx';
 import {
   addAwsProfile,
+  encryptProfilesToVault,
   getAuthStatus,
   getAwsProfiles,
   lockAuthSession,
@@ -184,7 +186,7 @@ test('TUI: Route53 DNS Records screenshot', async ({ page }) => {
     page,
     ansi,
     'docs/tui-route53.png',
-    'aws-domain-manager — Route53 DNS Records'
+    'awsmanager — Route53 DNS Records'
   );
 });
 
@@ -218,7 +220,7 @@ test('TUI: EC2 Instances & Elastic IPs (State, IPs, Reboot Lock & EIPs) screensh
     page,
     ansi,
     'docs/tui-ec2-instances.png',
-    'aws-domain-manager — EC2 Instances & Elastic IPs'
+    'awsmanager — EC2 Instances & Elastic IPs'
   );
 });
 
@@ -244,7 +246,7 @@ test('TUI: S3 Bucket IAM Keys (Write 1/1 + multiple Read keys) screenshot', asyn
     page,
     ansi,
     'docs/tui-s3-keys.png',
-    'aws-domain-manager — S3 Bucket IAM Keys'
+    'awsmanager — S3 Bucket IAM Keys'
   );
 });
 
@@ -273,7 +275,7 @@ test('TUI: Recreated IAM Key with terminal QR code screenshot', async ({ page })
     page,
     ansi,
     'docs/tui-s3-qr.png',
-    'aws-domain-manager — Recreated IAM Key & QR Code'
+    'awsmanager — Recreated IAM Key & QR Code'
   );
 });
 
@@ -302,7 +304,7 @@ test('TUI: Amazon SES Identities (Domains & Email Addresses) screenshot', async 
     page,
     ansi,
     'docs/tui-ses.png',
-    'aws-domain-manager — Amazon SES Identities'
+    'awsmanager — Amazon SES Identities'
   );
 });
 
@@ -355,7 +357,7 @@ test('TUI: Amazon SES SMTP Sender Keys (AmazonSesSendingAccess) screen', async (
 });
 
 test('TUI & Vault: 6-digit PIN encryption, salted PIN hash verification, and PIN prompt screens', async () => {
-  const tempVaultDir = mkdtempSync(join(tmpdir(), 'aws-dm-pin-test-'));
+  const tempVaultDir = mkdtempSync(join(tmpdir(), 'awsmanager-pin-test-'));
   try {
     lockAuthSession(tempVaultDir);
     const initialStatus = getAuthStatus(tempVaultDir);
@@ -448,7 +450,7 @@ test('TUI & Vault: 6-digit PIN encryption, salted PIN hash verification, and PIN
       authStatus={{
         hasPin: true,
         unlocked: false,
-        vaultPath: '~/.aws-domain-manager/auth.enc.json',
+        vaultPath: '~/.awsmanager/auth.enc.json',
         saltPreview: 'a9f3c18b...',
         pinHashPreview: '7e4d20b8f12c...',
       }}
@@ -473,4 +475,51 @@ test('TUI & Vault: 6-digit PIN encryption, salted PIN hash verification, and PIN
   );
   const setupPlain = stripAnsi(setupAnsi);
   expect(setupPlain).toContain('Set 6-Digit Encryption PIN (First Account Setup)');
+
+  // Verify TUI root resource screen renders "AWS Manager" branding
+  const homeAnsi = await renderInkToAnsi(
+    <App {...BASE_TUI_PROPS} screen="resource" selectedResource={null} />,
+    { columns: 100, rows: 18 }
+  );
+  expect(stripAnsi(homeAnsi)).toContain('AWS Manager');
+
+  // Verify legacy aws-domain-manager vault decrypts and auto-migrates to awsmanager crypto prefix
+  const tempLegacyDir = mkdtempSync(join(tmpdir(), 'awsmanager-legacy-pin-test-'));
+  try {
+    lockAuthSession(tempLegacyDir);
+    const legacyVault = encryptProfilesToVault(
+      [
+        {
+          profile: 'legacy-prod',
+          region: 'eu-central-1',
+          accessKeyId: 'AKIALEGACY000000001',
+          secretAccessKey: 'legacySecretKeyExample0000000000000001',
+          sessionToken: '',
+        },
+      ],
+      '482910',
+      null,
+      'aws-domain-manager'
+    );
+    writeFileSync(join(tempLegacyDir, 'auth.enc.json'), `${JSON.stringify(legacyVault, null, 2)}\n`, 'utf8');
+
+    const migratedProfiles = unlockWithPin('482910', tempLegacyDir);
+    expect(migratedProfiles).toHaveLength(1);
+    expect(migratedProfiles[0].profile).toBe('legacy-prod');
+    expect(migratedProfiles[0].accessKeyId).toBe('AKIALEGACY000000001');
+
+    const migratedRaw = readFileSync(join(tempLegacyDir, 'auth.enc.json'), 'utf8');
+    const migratedVault = JSON.parse(migratedRaw);
+    const saltBuf = Buffer.from(migratedVault.salt, 'base64');
+    const masterKey = crypto.pbkdf2Sync(Buffer.from('482910', 'utf8'), saltBuf, migratedVault.iterations, 32, 'sha256');
+    const expectedCurrentHash = crypto
+      .createHmac('sha256', masterKey)
+      .update(Buffer.from('awsmanager:pin-hash:v1:', 'utf8'))
+      .update(saltBuf)
+      .digest('base64');
+    expect(migratedVault.pinHash).toBe(expectedCurrentHash);
+    expect(migratedVault.pinHash).not.toBe(legacyVault.pinHash);
+  } finally {
+    rmSync(tempLegacyDir, { recursive: true, force: true });
+  }
 });

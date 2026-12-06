@@ -7,7 +7,9 @@ const DEFAULT_REGION = 'us-east-1';
 const PBKDF2_ITERATIONS = 100000;
 const VAULT_VERSION = 1;
 const KDF_NAME = 'pbkdf2-hmac-sha256';
-export const VAULT_DISPLAY_PATH = '~/.aws-domain-manager/auth.enc.json';
+const CRYPTO_PREFIX_CURRENT = 'awsmanager';
+const CRYPTO_PREFIX_LEGACY = 'aws-domain-manager';
+export const VAULT_DISPLAY_PATH = '~/.awsmanager/auth.enc.json';
 
 let sessionPin = null;
 let sessionCache = null; // { pin, vaultMac, profiles }
@@ -132,15 +134,35 @@ const reconcileWithLegacyAws = (storedList) => {
   return changed;
 };
 
+const isDefaultVaultLocation = (vaultDir) => {
+  return (
+    !vaultDir &&
+    !process.env.AWSMANAGER_DIR &&
+    !process.env.AWS_DOMAIN_MANAGER_DIR
+  );
+};
+
 const getVaultPaths = (vaultDir) => {
-  const resolvedDir =
-    vaultDir ||
-    (process.env.AWS_DOMAIN_MANAGER_DIR && process.env.AWS_DOMAIN_MANAGER_DIR.trim()) ||
-    join(homedir(), '.aws-domain-manager');
+  const customEnvDir =
+    (process.env.AWSMANAGER_DIR && process.env.AWSMANAGER_DIR.trim()) ||
+    (process.env.AWS_DOMAIN_MANAGER_DIR && process.env.AWS_DOMAIN_MANAGER_DIR.trim());
+  const isDefault = !vaultDir && !customEnvDir;
+  const resolvedDir = vaultDir || customEnvDir || join(homedir(), '.awsmanager');
   return {
     vaultDir: resolvedDir,
     vaultFile: join(resolvedDir, 'auth.enc.json'),
+    legacyVaultFile: isDefault ? join(homedir(), '.aws-domain-manager', 'auth.enc.json') : null,
   };
+};
+
+const resolveReadVaultFile = (paths) => {
+  if (existsSync(paths.vaultFile)) {
+    return { readPath: paths.vaultFile, isLegacyPath: false };
+  }
+  if (paths.legacyVaultFile && existsSync(paths.legacyVaultFile)) {
+    return { readPath: paths.legacyVaultFile, isLegacyPath: true };
+  }
+  return null;
 };
 
 /**
@@ -195,21 +217,27 @@ const deriveMasterKey = (pin, saltBuffer, iterations = PBKDF2_ITERATIONS) => {
   return crypto.pbkdf2Sync(Buffer.from(pin, 'utf8'), saltBuffer, iterations, 32, 'sha256');
 };
 
-const derivePinHash = (masterKey, saltBuffer) => {
-  return hmacSha256(masterKey, [Buffer.from('aws-domain-manager:pin-hash:v1:', 'utf8'), saltBuffer]);
+const derivePinHash = (masterKey, saltBuffer, prefix = CRYPTO_PREFIX_CURRENT) => {
+  return hmacSha256(masterKey, [Buffer.from(`${prefix}:pin-hash:v1:`, 'utf8'), saltBuffer]);
 };
 
-const deriveEncKey = (masterKey, saltBuffer) => {
-  return hmacSha256(masterKey, [Buffer.from('aws-domain-manager:enc-key:v1:', 'utf8'), saltBuffer]);
+const deriveEncKey = (masterKey, saltBuffer, prefix = CRYPTO_PREFIX_CURRENT) => {
+  return hmacSha256(masterKey, [Buffer.from(`${prefix}:enc-key:v1:`, 'utf8'), saltBuffer]);
 };
 
-const deriveMacKey = (masterKey, saltBuffer) => {
-  return hmacSha256(masterKey, [Buffer.from('aws-domain-manager:mac-key:v1:', 'utf8'), saltBuffer]);
+const deriveMacKey = (masterKey, saltBuffer, prefix = CRYPTO_PREFIX_CURRENT) => {
+  return hmacSha256(masterKey, [Buffer.from(`${prefix}:mac-key:v1:`, 'utf8'), saltBuffer]);
 };
 
-const computeMac = (macKey, saltBuffer, ivBuffer, ciphertextBuffer) => {
+const computeMac = (
+  macKey,
+  saltBuffer,
+  ivBuffer,
+  ciphertextBuffer,
+  prefix = CRYPTO_PREFIX_CURRENT
+) => {
   return hmacSha256(macKey, [
-    Buffer.from('aws-domain-manager:mac:v1:', 'utf8'),
+    Buffer.from(`${prefix}:mac:v1:`, 'utf8'),
     saltBuffer,
     ivBuffer,
     ciphertextBuffer,
@@ -272,7 +300,12 @@ const writeVaultFile = (paths, vault) => {
   });
 };
 
-export const encryptProfilesToVault = (profiles, pin, existingSaltBuffer = null) => {
+export const encryptProfilesToVault = (
+  profiles,
+  pin,
+  existingSaltBuffer = null,
+  prefix = CRYPTO_PREFIX_CURRENT
+) => {
   const validPin = validatePin(pin);
   const saltBuffer =
     existingSaltBuffer && existingSaltBuffer.length >= 16
@@ -281,13 +314,13 @@ export const encryptProfilesToVault = (profiles, pin, existingSaltBuffer = null)
   const ivBuffer = crypto.randomBytes(16);
 
   const masterKey = deriveMasterKey(validPin, saltBuffer, PBKDF2_ITERATIONS);
-  const pinHash = derivePinHash(masterKey, saltBuffer);
-  const encKey = deriveEncKey(masterKey, saltBuffer);
-  const macKey = deriveMacKey(masterKey, saltBuffer);
+  const pinHash = derivePinHash(masterKey, saltBuffer, prefix);
+  const encKey = deriveEncKey(masterKey, saltBuffer, prefix);
+  const macKey = deriveMacKey(masterKey, saltBuffer, prefix);
 
   const plaintext = Buffer.from(JSON.stringify(profiles), 'utf8');
   const ciphertext = xorKeystream(encKey, ivBuffer, plaintext);
-  const mac = computeMac(macKey, saltBuffer, ivBuffer, ciphertext);
+  const mac = computeMac(macKey, saltBuffer, ivBuffer, ciphertext, prefix);
 
   return {
     version: VAULT_VERSION,
@@ -308,8 +341,12 @@ export const verifyPinAgainstVault = (vault, pin) => {
   const iterations = vault.iterations > 0 ? vault.iterations : PBKDF2_ITERATIONS;
 
   const masterKey = deriveMasterKey(validPin, saltBuffer, iterations);
-  const computedPinHash = derivePinHash(masterKey, saltBuffer);
-  return constantTimeEqual(computedPinHash, storedPinHash);
+  const currentPinHash = derivePinHash(masterKey, saltBuffer, CRYPTO_PREFIX_CURRENT);
+  if (constantTimeEqual(currentPinHash, storedPinHash)) {
+    return true;
+  }
+  const legacyPinHash = derivePinHash(masterKey, saltBuffer, CRYPTO_PREFIX_LEGACY);
+  return constantTimeEqual(legacyPinHash, storedPinHash);
 };
 
 export const decryptProfilesFromVault = (vault, pin) => {
@@ -322,15 +359,23 @@ export const decryptProfilesFromVault = (vault, pin) => {
   const iterations = vault.iterations > 0 ? vault.iterations : PBKDF2_ITERATIONS;
 
   const masterKey = deriveMasterKey(validPin, saltBuffer, iterations);
-  const computedPinHash = derivePinHash(masterKey, saltBuffer);
+  const currentPinHash = derivePinHash(masterKey, saltBuffer, CRYPTO_PREFIX_CURRENT);
+  let matchedPrefix = CRYPTO_PREFIX_CURRENT;
+  let usedLegacyCrypto = false;
 
-  if (!constantTimeEqual(computedPinHash, storedPinHash)) {
-    throw new Error('Incorrect 6-digit PIN. Salted PIN hash verification failed.');
+  if (!constantTimeEqual(currentPinHash, storedPinHash)) {
+    const legacyPinHash = derivePinHash(masterKey, saltBuffer, CRYPTO_PREFIX_LEGACY);
+    if (constantTimeEqual(legacyPinHash, storedPinHash)) {
+      matchedPrefix = CRYPTO_PREFIX_LEGACY;
+      usedLegacyCrypto = true;
+    } else {
+      throw new Error('Incorrect 6-digit PIN. Salted PIN hash verification failed.');
+    }
   }
 
-  const encKey = deriveEncKey(masterKey, saltBuffer);
-  const macKey = deriveMacKey(masterKey, saltBuffer);
-  const computedMac = computeMac(macKey, saltBuffer, ivBuffer, ciphertextBuffer);
+  const encKey = deriveEncKey(masterKey, saltBuffer, matchedPrefix);
+  const macKey = deriveMacKey(masterKey, saltBuffer, matchedPrefix);
+  const computedMac = computeMac(macKey, saltBuffer, ivBuffer, ciphertextBuffer, matchedPrefix);
 
   if (!constantTimeEqual(computedMac, storedMac)) {
     throw new Error('Encrypted auth data integrity check (HMAC) failed.');
@@ -338,7 +383,7 @@ export const decryptProfilesFromVault = (vault, pin) => {
 
   const plaintext = xorKeystream(encKey, ivBuffer, ciphertextBuffer);
   const stored = JSON.parse(plaintext.toString('utf8'));
-  return { stored, saltBuffer };
+  return { stored, saltBuffer, usedLegacyCrypto };
 };
 
 /**
@@ -348,7 +393,8 @@ export const decryptProfilesFromVault = (vault, pin) => {
  */
 export const getAuthStatus = (vaultDir) => {
   const paths = getVaultPaths(vaultDir);
-  if (!existsSync(paths.vaultFile)) {
+  const resolved = resolveReadVaultFile(paths);
+  if (!resolved) {
     return {
       hasPin: false,
       unlocked: true,
@@ -359,7 +405,7 @@ export const getAuthStatus = (vaultDir) => {
   }
 
   try {
-    const vault = readVaultFile(paths.vaultFile);
+    const vault = readVaultFile(resolved.readPath);
     const unlocked =
       sessionCache && sessionCache.vaultMac === vault.mac
         ? true
@@ -393,20 +439,21 @@ export const getAuthStatus = (vaultDir) => {
 export const unlockWithPin = (pin, vaultDir) => {
   const validPin = validatePin(pin);
   const paths = getVaultPaths(vaultDir);
-  if (!existsSync(paths.vaultFile)) {
+  const resolved = resolveReadVaultFile(paths);
+  if (!resolved) {
     sessionPin = validPin;
     sessionCache = { pin: validPin, vaultMac: '', profiles: [] };
     return [];
   }
 
-  let vault = readVaultFile(paths.vaultFile);
-  const { stored, saltBuffer } = decryptProfilesFromVault(vault, validPin);
+  let vault = readVaultFile(resolved.readPath);
+  const { stored, saltBuffer, usedLegacyCrypto } = decryptProfilesFromVault(vault, validPin);
 
-  if (!vaultDir && !process.env.AWS_DOMAIN_MANAGER_DIR) {
-    if (reconcileWithLegacyAws(stored)) {
-      vault = encryptProfilesToVault(stored, validPin, saltBuffer);
-      writeVaultFile(paths, vault);
-    }
+  const reconciled = isDefaultVaultLocation(vaultDir) ? reconcileWithLegacyAws(stored) : false;
+
+  if (reconciled || resolved.isLegacyPath || usedLegacyCrypto) {
+    vault = encryptProfilesToVault(stored, validPin, saltBuffer);
+    writeVaultFile(paths, vault);
   }
 
   sessionPin = validPin;
@@ -433,7 +480,8 @@ export const lockAuthSession = (vaultDir) => {
  */
 export const getAwsProfiles = (vaultDir, pinOverride) => {
   const paths = getVaultPaths(vaultDir);
-  if (!existsSync(paths.vaultFile)) {
+  const resolved = resolveReadVaultFile(paths);
+  if (!resolved) {
     return [];
   }
 
@@ -442,7 +490,7 @@ export const getAwsProfiles = (vaultDir, pinOverride) => {
     return [];
   }
 
-  const vault = readVaultFile(paths.vaultFile);
+  const vault = readVaultFile(resolved.readPath);
   if (!pinOverride && sessionCache && sessionCache.vaultMac === vault.mac) {
     return sessionCache.profiles;
   }
@@ -475,8 +523,9 @@ export const addAwsProfile = (accountData, vaultDir, pinOverride) => {
   }
 
   const paths = getVaultPaths(vaultDir);
+  const resolved = resolveReadVaultFile(paths);
 
-  if (!existsSync(paths.vaultFile)) {
+  if (!resolved) {
     const rawPin = pinOverride || accountData.pin || sessionPin;
     if (!rawPin) {
       throw new Error(
@@ -493,7 +542,7 @@ export const addAwsProfile = (accountData, vaultDir, pinOverride) => {
         sessionToken,
       },
     ];
-    if (!vaultDir && !process.env.AWS_DOMAIN_MANAGER_DIR) {
+    if (isDefaultVaultLocation(vaultDir)) {
       reconcileWithLegacyAws(stored);
     }
     const vault = encryptProfilesToVault(stored, validPin, null);
@@ -509,7 +558,7 @@ export const addAwsProfile = (accountData, vaultDir, pinOverride) => {
     throw new Error('Auth vault is locked. Enter your 6-digit PIN to unlock.');
   }
   const activePin = validatePin(rawPin);
-  const existingVault = readVaultFile(paths.vaultFile);
+  const existingVault = readVaultFile(resolved.readPath);
   const { stored, saltBuffer } = decryptProfilesFromVault(existingVault, activePin);
 
   if (stored.some((p) => p.profile === profileName)) {
@@ -553,7 +602,8 @@ export const updateAwsProfile = (originalProfileName, accountData, vaultDir, pin
   }
 
   const paths = getVaultPaths(vaultDir);
-  if (!existsSync(paths.vaultFile)) {
+  const resolved = resolveReadVaultFile(paths);
+  if (!resolved) {
     throw new Error(`Profile "${originalProfileName}" not found.`);
   }
 
@@ -562,7 +612,7 @@ export const updateAwsProfile = (originalProfileName, accountData, vaultDir, pin
     throw new Error('Auth vault is locked. Enter your 6-digit PIN to unlock.');
   }
   const activePin = validatePin(rawPin);
-  const existingVault = readVaultFile(paths.vaultFile);
+  const existingVault = readVaultFile(resolved.readPath);
   const { stored, saltBuffer } = decryptProfilesFromVault(existingVault, activePin);
 
   const existingIdx = stored.findIndex((p) => p.profile === originalProfileName);
@@ -603,7 +653,8 @@ export const updateAwsProfile = (originalProfileName, accountData, vaultDir, pin
  */
 export const removeAwsProfile = (profileName, vaultDir, pinOverride) => {
   const paths = getVaultPaths(vaultDir);
-  if (!existsSync(paths.vaultFile)) {
+  const resolved = resolveReadVaultFile(paths);
+  if (!resolved) {
     return [];
   }
 
@@ -612,13 +663,18 @@ export const removeAwsProfile = (profileName, vaultDir, pinOverride) => {
     throw new Error('Auth vault is locked. Enter your 6-digit PIN to unlock.');
   }
   const activePin = validatePin(rawPin);
-  const existingVault = readVaultFile(paths.vaultFile);
+  const existingVault = readVaultFile(resolved.readPath);
   const { stored, saltBuffer } = decryptProfilesFromVault(existingVault, activePin);
 
   const remaining = stored.filter((p) => p.profile !== profileName);
   if (remaining.length === 0) {
     try {
-      unlinkSync(paths.vaultFile);
+      if (existsSync(paths.vaultFile)) {
+        unlinkSync(paths.vaultFile);
+      }
+      if (resolved.isLegacyPath && existsSync(resolved.readPath)) {
+        unlinkSync(resolved.readPath);
+      }
     } catch {
       // ignore unlink error
     }

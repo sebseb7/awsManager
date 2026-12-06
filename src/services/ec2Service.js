@@ -200,7 +200,7 @@ const findTagValue = (tags = [], key) => {
 };
 
 export const isRebootLockedFromTags = (tags = []) => {
-  for (const key of ['RebootLock', 'aws-domain-manager:reboot-lock']) {
+  for (const key of ['RebootLock', 'awsmanager:reboot-lock', 'aws-domain-manager:reboot-lock']) {
     const val = findTagValue(tags, key);
     if (val) {
       const lower = val.toLowerCase();
@@ -479,7 +479,11 @@ export const setEc2RebootLock = async (account, instanceId, locked) => {
       await client.send(
         new DeleteTagsCommand({
           Resources: [instanceId],
-          Tags: [{ Key: 'RebootLock' }, { Key: 'aws-domain-manager:reboot-lock' }],
+          Tags: [
+            { Key: 'RebootLock' },
+            { Key: 'awsmanager:reboot-lock' },
+            { Key: 'aws-domain-manager:reboot-lock' },
+          ],
         })
       );
       return `Reboot Lock disabled for instance ${instanceId}.`;

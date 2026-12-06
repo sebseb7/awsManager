@@ -16,7 +16,7 @@ import SesSenderKeysScreen from './screens/SesSenderKeysScreen.jsx';
 import Ec2InstancesScreen from './screens/Ec2InstancesScreen.jsx';
 
 const getTitle = (selectedResource) => {
-  if (!selectedResource) return 'AWS Domain Manager';
+  if (!selectedResource) return 'AWS Manager';
   if (selectedResource.id === 'ec2-instances') return 'EC2 Instances & Elastic IPs Manager';
   if (selectedResource.id === 'ec2') return 'EC2 Security Group Inbound Rules Manager';
   if (selectedResource.id === 's3') return 'S3 Bucket Manager';
@@ -173,7 +173,7 @@ const App = (props) => {
             </Box>
             <Box marginTop={1}>
               <Text dimColor>
-                Vault: {authStatus?.vaultPath || '~/.aws-domain-manager/auth.enc.json'}
+                Vault: {authStatus?.vaultPath || '~/.awsmanager/auth.enc.json'}
                 {authStatus?.pinHashPreview
                   ? ` | Salted Hash: ${authStatus.pinHashPreview} (Salt: ${authStatus.saltPreview || '16B'})`
                   : ''}
