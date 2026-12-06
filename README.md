@@ -3,9 +3,9 @@
 [![CI Build](https://github.com/sebseb7/awsManager/actions/workflows/ci.yml/badge.svg)](https://github.com/sebseb7/awsManager/actions/workflows/ci.yml)
 [![Release Desktop App](https://github.com/sebseb7/awsManager/actions/workflows/release.yml/badge.svg)](https://github.com/sebseb7/awsManager/actions/workflows/release.yml)
 
-**Download Desktop App (v2.5.2):**
-- **macOS (Apple Silicon `.dmg`):** [Download v2.5.2 (aarch64 .dmg)](https://github.com/sebseb7/awsManager/releases/download/v2.5.2/AWS.Domain.Manager_2.5.2_aarch64.dmg)
-- **Windows (x64 `.exe`):** [Download v2.5.2 (x64 .exe)](https://github.com/sebseb7/awsManager/releases/download/v2.5.2/AWS.Domain.Manager_2.5.2_x64-setup.exe)
+**Download Desktop App (v2.6.0):**
+- **macOS (Apple Silicon `.dmg`):** [AWS Manager_2.6.0_aarch64.dmg](https://github.com/sebseb7/awsManager/releases/download/v2.6.0/AWS.Manager_2.6.0_aarch64.dmg)
+- **Windows (x64 `.exe`):** [AWS Manager_2.6.0_x64-setup.exe](https://github.com/sebseb7/awsManager/releases/download/v2.6.0/AWS.Manager_2.6.0_x64-setup.exe)
 
 A terminal-based and native desktop UI tool for managing AWS Route53, EC2 Instances & Elastic IPs (with Reboot Lock protection), EC2 Security Groups, S3 Buckets (with scoped IAM key management), Amazon SES Identities (domains & email addresses), and AWS credential profiles across multiple accounts.
 
@@ -65,7 +65,7 @@ gh attestation verify <downloaded-file> \
   --signer-workflow sebseb7/awsManager/.github/workflows/release.yml
 ```
 
-Add `--source-ref refs/tags/v2.5.2` to also pin verification to a specific release tag.
+Add `--source-ref refs/tags/v2.6.0` to also pin verification to a specific release tag.
 
 ### Terminal UI (CLI)
 
