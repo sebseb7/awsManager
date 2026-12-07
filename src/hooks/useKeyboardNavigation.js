@@ -271,6 +271,7 @@ export const useKeyboardNavigation = (navigationState, navigationActions) => {
         'a': 'A',
         'A': 'AAAA',
         'c': 'CNAME',
+        'C': 'CAA',
         'm': 'MX',
         't': 'TXT',
         'n': 'NS',

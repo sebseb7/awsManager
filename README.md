@@ -3,9 +3,9 @@
 [![CI Build](https://github.com/sebseb7/awsManager/actions/workflows/ci.yml/badge.svg)](https://github.com/sebseb7/awsManager/actions/workflows/ci.yml)
 [![Release Desktop App](https://github.com/sebseb7/awsManager/actions/workflows/release.yml/badge.svg)](https://github.com/sebseb7/awsManager/actions/workflows/release.yml)
 
-**Download Desktop App (v2.6.0):**
-- **macOS (Apple Silicon `.dmg`):** [AWS Manager_2.6.0_aarch64.dmg](https://github.com/sebseb7/awsManager/releases/download/v2.6.0/AWS.Manager_2.6.0_aarch64.dmg)
-- **Windows (x64 `.exe`):** [AWS Manager_2.6.0_x64-setup.exe](https://github.com/sebseb7/awsManager/releases/download/v2.6.0/AWS.Manager_2.6.0_x64-setup.exe)
+**Download Desktop App (v2.7.0):**
+- **macOS (Apple Silicon `.dmg`):** [AWS Manager_2.7.0_aarch64.dmg](https://github.com/sebseb7/awsManager/releases/download/v2.7.0/AWS.Manager_2.7.0_aarch64.dmg)
+- **Windows (x64 `.exe`):** [AWS Manager_2.7.0_x64-setup.exe](https://github.com/sebseb7/awsManager/releases/download/v2.7.0/AWS.Manager_2.7.0_x64-setup.exe)
 
 A terminal-based and native desktop UI tool for managing AWS Route53, EC2 Instances & Elastic IPs (with Reboot Lock protection), EC2 Security Groups, S3 Buckets (with scoped IAM key management), Amazon SES Identities (domains & email addresses), and AWS credential profiles across multiple accounts.
 
@@ -65,7 +65,7 @@ gh attestation verify <downloaded-file> \
   --signer-workflow sebseb7/awsManager/.github/workflows/release.yml
 ```
 
-Add `--source-ref refs/tags/v2.6.0` to also pin verification to a specific release tag.
+Add `--source-ref refs/tags/v2.7.0` to also pin verification to a specific release tag.
 
 ### Terminal UI (CLI)
 
@@ -75,7 +75,7 @@ npm i . && npm run build && npm run start
 
 ## Features
 
-- **Route53 DNS Records** — Manage A/AAAA/CNAME/MX/TXT/NS records across hosted zones
+- **Route53 DNS Records** — Manage A/AAAA/CNAME/MX/TXT/NS/CAA records across hosted zones
 - **EC2 Instances & Elastic IPs** — View and manage EC2 instances and Elastic IPv4 addresses in one place:
   - **EC2 Instances**: Inspect instance state (`running`, `stopped`, etc.), instance type & architecture (`x86_64` / `arm64`), availability zone, public IPv4 (with an `EIP` badge when backed by an Elastic IP), private IPv4, IPv6, VPC/subnet, SSH key pair, attached security groups, and launch timestamp
   - **Reboot, Start/Stop & Reboot Lock**: Reboot, start, or stop instances with persistent **Reboot Lock** protection (stored as the `RebootLock=true` EC2 tag so locked production instances cannot be accidentally rebooted or stopped across Desktop or TUI)
@@ -100,7 +100,7 @@ Resource Selection
   ├── Route53 Hosted Zones
   │     ├── Select account
   │     ├── Select hosted zone
-  │     └── View/manage DNS records (a/A/c/m/t/n to add, d to delete)
+  │     └── View/manage DNS records (a/A/c/C/m/t/n to add, d to delete)
   │
   ├── EC2 Instances & Elastic IPs
   │     ├── Select account
@@ -139,6 +139,7 @@ Resource Selection
 | `A` | Add AAAA record | — | — | — | — | — | — | — |
 | `b` | — | — | — | — | — | Apply `AllowSESPuts` S3 policy | — | — |
 | `c` | Add CNAME record | — | — | — | — | Create rule set | — | — |
+| `C` | Add CAA record | — | — | — | — | — | — | — |
 | `e` | — | — | — | — | Open Email Receiving | Edit selected rule | — | Edit selected account |
 | `g` | — | — | — | Download file (objects) | — | — | — | — |
 | `k` | — | — | — | Manage bucket IAM keys | Manage email SMTP keys | — | — | — |

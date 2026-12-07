@@ -9,7 +9,69 @@ interface Props {
   onSuccess: (msg: string) => void;
 }
 
-const RECORD_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS'];
+const RECORD_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'CAA'];
+
+function validateAndFormatCaaLines(raw: string): string {
+  const lines = raw
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length === 0) {
+    throw new Error('Record value is required.');
+  }
+  const normalized = lines.map((line) => {
+    const firstWs = line.search(/\s/);
+    if (firstWs < 0) {
+      throw new Error(
+        `Invalid CAA record value "${line}". Expected format: <flags> <tag> "<value>" (e.g. 0 issue "letsencrypt.org").`
+      );
+    }
+    const flagsTok = line.slice(0, firstWs);
+    const afterFlags = line.slice(firstWs).trimStart();
+    const secondWs = afterFlags.search(/\s/);
+    if (secondWs < 0) {
+      throw new Error(
+        `Invalid CAA record value "${line}". Expected format: <flags> <tag> "<value>" (e.g. 0 issue "letsencrypt.org").`
+      );
+    }
+    const tagTok = afterFlags.slice(0, secondWs);
+    const valTok = afterFlags.slice(secondWs).trim();
+    if (!valTok) {
+      throw new Error(
+        `Invalid CAA record value "${line}". Expected format: <flags> <tag> "<value>" (e.g. 0 issue "letsencrypt.org").`
+      );
+    }
+    if (!/^\d+$/.test(flagsTok)) {
+      throw new Error(
+        `Invalid CAA flags "${flagsTok}". Flags must be an integer between 0 and 255.`
+      );
+    }
+    const flagsNum = Number(flagsTok);
+    if (!Number.isInteger(flagsNum) || flagsNum < 0 || flagsNum > 255) {
+      throw new Error(
+        `Invalid CAA flags "${flagsTok}". Flags must be an integer between 0 and 255.`
+      );
+    }
+    if (!/^[A-Za-z0-9]+$/.test(tagTok)) {
+      throw new Error(
+        `Invalid CAA tag "${tagTok}". Tag must be ASCII alphanumeric (e.g. issue, issuewild, iodef).`
+      );
+    }
+    const tagLower = tagTok.toLowerCase();
+    let normalizedVal: string;
+    if (valTok.length >= 2 && valTok.startsWith('"') && valTok.endsWith('"')) {
+      normalizedVal = valTok;
+    } else if (valTok.includes('"')) {
+      throw new Error(
+        `Invalid CAA value "${valTok}". Double quotes must wrap the entire value or be omitted.`
+      );
+    } else {
+      normalizedVal = `"${valTok}"`;
+    }
+    return `${flagsNum} ${tagLower} ${normalizedVal}`;
+  });
+  return normalized.join('\n');
+}
 
 export const Route53View: React.FC<Props> = ({ account, onError, onSuccess }) => {
   const [zones, setZones] = useState<HostedZone[]>([]);
@@ -71,12 +133,24 @@ export const Route53View: React.FC<Props> = ({ account, onError, onSuccess }) =>
       onError('Record value is required.');
       return;
     }
+    let recordToCreate = newRec;
+    if (newRec.type === 'CAA') {
+      try {
+        recordToCreate = {
+          ...newRec,
+          value: validateAndFormatCaaLines(newRec.value),
+        };
+      } catch (err) {
+        onError(err instanceof Error ? err.message : String(err));
+        return;
+      }
+    }
     setLoading(true);
     try {
-      await api.createDnsRecord(account.profile, selectedZone.id, selectedZone.name, newRec);
+      await api.createDnsRecord(account.profile, selectedZone.id, selectedZone.name, recordToCreate);
       setShowAdd(false);
       setNewRec({ name: '', type: 'A', value: '', ttl: 300 });
-      onSuccess(`Created ${newRec.type} record successfully.`);
+      onSuccess(`Created ${recordToCreate.type} record successfully.`);
       await loadRecords(selectedZone);
     } catch (err) {
       onError(String(err));
@@ -208,7 +282,7 @@ export const Route53View: React.FC<Props> = ({ account, onError, onSuccess }) =>
         ) : filteredRecords.length === 0 ? (
           <div className="empty-state">
             <h3>No DNS records found</h3>
-            <p>Add an A, AAAA, CNAME, MX, TXT, or NS record to get started.</p>
+            <p>Add an A, AAAA, CNAME, MX, TXT, NS, or CAA record to get started.</p>
           </div>
         ) : (
           <div className="table-wrap">
@@ -262,6 +336,7 @@ export const Route53View: React.FC<Props> = ({ account, onError, onSuccess }) =>
                 <div className="field">
                   <label>Record Type</label>
                   <select
+                    aria-label="Record Type"
                     value={newRec.type}
                     onChange={(e) => setNewRec((p) => ({ ...p, type: e.target.value }))}
                   >
@@ -294,18 +369,40 @@ export const Route53View: React.FC<Props> = ({ account, onError, onSuccess }) =>
               </div>
               <div className="field">
                 <label>Value</label>
-                <input
-                  placeholder={
-                    newRec.type === 'A'
-                      ? '203.0.113.10'
-                      : newRec.type === 'TXT'
-                      ? '"v=spf1 include:_spf.example.com ~all"'
-                      : 'target.example.com'
-                  }
-                  value={newRec.value}
-                  onChange={(e) => setNewRec((p) => ({ ...p, value: e.target.value }))}
-                  required
-                />
+                {newRec.type === 'CAA' ? (
+                  <>
+                    <textarea
+                      aria-label="Record Value"
+                      className="mono"
+                      rows={3}
+                      placeholder={'0 issue "letsencrypt.org"\n0 issuewild ";"'}
+                      value={newRec.value}
+                      onChange={(e) => setNewRec((p) => ({ ...p, value: e.target.value }))}
+                      required
+                    />
+                    <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                      Format: &lt;flags&gt; &lt;tag&gt; "&lt;value&gt;" — one per line for multiple CAA entries (tags: issue, issuewild, iodef).
+                    </span>
+                  </>
+                ) : (
+                  <input
+                    aria-label="Record Value"
+                    placeholder={
+                      newRec.type === 'A'
+                        ? '203.0.113.10'
+                        : newRec.type === 'AAAA'
+                        ? '2001:db8::1'
+                        : newRec.type === 'MX'
+                        ? '10 mail.example.com.'
+                        : newRec.type === 'TXT'
+                        ? '"v=spf1 include:_spf.example.com ~all"'
+                        : 'target.example.com'
+                    }
+                    value={newRec.value}
+                    onChange={(e) => setNewRec((p) => ({ ...p, value: e.target.value }))}
+                    required
+                  />
+                )}
               </div>
             </div>
             <div className="modal-footer">

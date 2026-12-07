@@ -204,7 +204,7 @@ pub async fn list_dns_records(
         .await
         .map_err(|e| format!("Failed to load DNS records: {}", format_aws_err(&e)))?;
 
-    let supported = ["A", "AAAA", "CNAME", "MX", "TXT", "NS"];
+    let supported = ["A", "AAAA", "CNAME", "MX", "TXT", "NS", "CAA"];
     let records = resp
         .resource_record_sets()
         .iter()
@@ -228,6 +228,89 @@ pub async fn list_dns_records(
     Ok(records)
 }
 
+pub fn normalize_caa_value(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("CAA record value cannot be empty.".to_string());
+    }
+
+    let first_ws = trimmed.find(char::is_whitespace).ok_or_else(|| {
+        format!(
+            "Invalid CAA record value \"{}\". Expected format: <flags> <tag> \"<value>\" (e.g. 0 issue \"letsencrypt.org\").",
+            trimmed
+        )
+    })?;
+    let flags_tok = &trimmed[..first_ws];
+    let after_flags = trimmed[first_ws..].trim_start();
+    let second_ws = after_flags.find(char::is_whitespace).ok_or_else(|| {
+        format!(
+            "Invalid CAA record value \"{}\". Expected format: <flags> <tag> \"<value>\" (e.g. 0 issue \"letsencrypt.org\").",
+            trimmed
+        )
+    })?;
+    let tag_tok = &after_flags[..second_ws];
+    let val_tok = after_flags[second_ws..].trim();
+
+    if val_tok.is_empty() {
+        return Err(format!(
+            "Invalid CAA record value \"{}\". Expected format: <flags> <tag> \"<value>\" (e.g. 0 issue \"letsencrypt.org\").",
+            trimmed
+        ));
+    }
+
+    if !flags_tok.chars().all(|c| c.is_ascii_digit()) {
+        return Err(format!(
+            "Invalid CAA flags \"{}\". Flags must be an integer between 0 and 255.",
+            flags_tok
+        ));
+    }
+    let flags_num: u8 = flags_tok.parse::<u8>().map_err(|_| {
+        format!(
+            "Invalid CAA flags \"{}\". Flags must be an integer between 0 and 255.",
+            flags_tok
+        )
+    })?;
+
+    if tag_tok.is_empty() || !tag_tok.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return Err(format!(
+            "Invalid CAA tag \"{}\". Tag must be ASCII alphanumeric (e.g. issue, issuewild, iodef).",
+            tag_tok
+        ));
+    }
+    let tag_lower = tag_tok.to_ascii_lowercase();
+
+    let normalized_value = if val_tok.len() >= 2 && val_tok.starts_with('"') && val_tok.ends_with('"') {
+        val_tok.to_string()
+    } else if val_tok.contains('"') {
+        return Err(format!(
+            "Invalid CAA value \"{}\". Double quotes must wrap the entire value or be omitted.",
+            val_tok
+        ));
+    } else {
+        format!("\"{}\"", val_tok)
+    };
+
+    Ok(format!("{} {} {}", flags_num, tag_lower, normalized_value))
+}
+
+pub fn parse_record_values(record_type: &str, raw_value: &str) -> Result<Vec<String>, String> {
+    let lines: Vec<&str> = raw_value
+        .lines()
+        .map(|l| l.trim())
+        .filter(|l| !l.is_empty())
+        .collect();
+
+    if lines.is_empty() {
+        return Err("Record value is required.".to_string());
+    }
+
+    if record_type.eq_ignore_ascii_case("CAA") {
+        lines.into_iter().map(normalize_caa_value).collect()
+    } else {
+        Ok(lines.into_iter().map(|s| s.to_string()).collect())
+    }
+}
+
 pub async fn create_dns_record(
     profile: &str,
     zone_id: &str,
@@ -240,16 +323,21 @@ pub async fn create_dns_record(
     let fqdn = full_record_name(&record.name, zone_name);
     let rr_type = RrType::from(record.record_type.as_str());
 
-    let resource_record = ResourceRecord::builder()
-        .value(record.value.trim())
-        .build()
-        .map_err(|e| format!("Invalid record value: {}", e))?;
+    let values = parse_record_values(&record.record_type, &record.value)?;
+    let mut resource_records = Vec::with_capacity(values.len());
+    for val in values {
+        let rr = ResourceRecord::builder()
+            .value(val)
+            .build()
+            .map_err(|e| format!("Invalid record value: {}", e))?;
+        resource_records.push(rr);
+    }
 
     let rrs = ResourceRecordSet::builder()
         .name(fqdn)
         .r#type(rr_type)
         .ttl(record.ttl)
-        .resource_records(resource_record)
+        .set_resource_records(Some(resource_records))
         .build()
         .map_err(|e| format!("Invalid record set: {}", e))?;
 
@@ -288,12 +376,15 @@ pub async fn delete_dns_record(
     let rr_type = RrType::from(record.record_type.as_str());
 
     let mut resource_records = Vec::new();
-    for val in record.value.split(", ") {
+    for val in record.value.split(", ").filter(|v| !v.is_empty()) {
         let rr = ResourceRecord::builder()
             .value(val)
             .build()
             .map_err(|e| format!("Invalid record value: {}", e))?;
         resource_records.push(rr);
+    }
+    if resource_records.is_empty() {
+        return Err("Record value cannot be empty.".to_string());
     }
 
     let rrs = ResourceRecordSet::builder()
@@ -535,4 +626,78 @@ pub async fn upsert_ses_mx_record(
         .map_err(|e| format!("Failed publishing SES inbound MX record to Route53: {}", format_aws_err(&e)))?;
 
     Ok(mx_value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn route53_sdk_supports_caa_rrtype() {
+        assert_eq!(RrType::from("CAA"), RrType::Caa);
+        assert_eq!(RrType::Caa.as_str(), "CAA");
+    }
+
+    #[test]
+    fn normalize_caa_value_accepts_and_formats_valid_inputs() {
+        assert_eq!(
+            normalize_caa_value(r#"0 issue "letsencrypt.org""#).unwrap(),
+            r#"0 issue "letsencrypt.org""#
+        );
+        assert_eq!(
+            normalize_caa_value("0 issue letsencrypt.org").unwrap(),
+            r#"0 issue "letsencrypt.org""#
+        );
+        assert_eq!(
+            normalize_caa_value(r#"  0   ISSUEWILD   ";"  "#).unwrap(),
+            r#"0 issuewild ";""#
+        );
+        assert_eq!(
+            normalize_caa_value("0 issuewild ;").unwrap(),
+            r#"0 issuewild ";""#
+        );
+        assert_eq!(
+            normalize_caa_value(r#"128 iodef "mailto:security@example.com""#).unwrap(),
+            r#"128 iodef "mailto:security@example.com""#
+        );
+        assert_eq!(
+            normalize_caa_value(r#"0 issue """#).unwrap(),
+            r#"0 issue """#
+        );
+        assert_eq!(
+            normalize_caa_value(r#"0 issue "letsencrypt.org; validationmethods=dns-01""#).unwrap(),
+            r#"0 issue "letsencrypt.org; validationmethods=dns-01""#
+        );
+    }
+
+    #[test]
+    fn normalize_caa_value_rejects_invalid_inputs() {
+        assert!(normalize_caa_value("").is_err());
+        assert!(normalize_caa_value("   ").is_err());
+        assert!(normalize_caa_value(r#"256 issue "x""#).is_err());
+        assert!(normalize_caa_value(r#"-1 issue "x""#).is_err());
+        assert!(normalize_caa_value(r#"0 bad-tag "x""#).is_err());
+        assert!(normalize_caa_value("0 issue").is_err());
+        assert!(normalize_caa_value(r#"0 issue "unclosed"#).is_err());
+    }
+
+    #[test]
+    fn parse_record_values_handles_multiline_caa_and_passthrough() {
+        let caa = parse_record_values(
+            "CAA",
+            "0 issue \"amazon.com\"\n\n  0 ISSUEWILD ;  \n",
+        )
+        .unwrap();
+        assert_eq!(
+            caa,
+            vec![
+                r#"0 issue "amazon.com""#.to_string(),
+                r#"0 issuewild ";""#.to_string(),
+            ]
+        );
+
+        let a = parse_record_values("A", "  203.0.113.10 \n").unwrap();
+        assert_eq!(a, vec!["203.0.113.10".to_string()]);
+        assert!(parse_record_values("CAA", "   \n  ").is_err());
+    }
 }

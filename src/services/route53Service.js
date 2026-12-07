@@ -72,7 +72,7 @@ const formatRecordName = (recordName, zoneName) => {
 };
 
 /**
- * Load all DNS records for a hosted zone (A, AAAA, CNAME, MX, TXT, NS)
+ * Load all DNS records for a hosted zone (A, AAAA, CNAME, MX, TXT, NS, CAA)
  * @param {Object} account - The AWS account object
  * @param {Object} zone - The hosted zone object
  * @returns {Promise<Array>} Array of formatted records
@@ -88,7 +88,7 @@ export const loadRecords = async (account, zone) => {
     const response = await client.send(command);
     
     // Filter for supported record types only
-    const supportedTypes = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS'];
+    const supportedTypes = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'CAA'];
     const records = (response.ResourceRecordSets || []).filter(
       record => supportedTypes.includes(record.Type)
     );
@@ -108,6 +108,95 @@ export const loadRecords = async (account, zone) => {
 };
 
 /**
+ * Validate and normalize a single CAA record value (RFC 8659: <flags> <tag> "<value>").
+ * @param {string} raw
+ * @returns {string}
+ */
+export const normalizeCaaValue = (raw) => {
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed) {
+    throw new Error('CAA record value cannot be empty.');
+  }
+
+  const firstWs = trimmed.search(/\s/);
+  if (firstWs < 0) {
+    throw new Error(
+      `Invalid CAA record value "${trimmed}". Expected format: <flags> <tag> "<value>" (e.g. 0 issue "letsencrypt.org").`
+    );
+  }
+  const flagsTok = trimmed.slice(0, firstWs);
+  const afterFlags = trimmed.slice(firstWs).trimStart();
+  const secondWs = afterFlags.search(/\s/);
+  if (secondWs < 0) {
+    throw new Error(
+      `Invalid CAA record value "${trimmed}". Expected format: <flags> <tag> "<value>" (e.g. 0 issue "letsencrypt.org").`
+    );
+  }
+  const tagTok = afterFlags.slice(0, secondWs);
+  const valTok = afterFlags.slice(secondWs).trim();
+
+  if (!valTok) {
+    throw new Error(
+      `Invalid CAA record value "${trimmed}". Expected format: <flags> <tag> "<value>" (e.g. 0 issue "letsencrypt.org").`
+    );
+  }
+
+  if (!/^\d+$/.test(flagsTok)) {
+    throw new Error(
+      `Invalid CAA flags "${flagsTok}". Flags must be an integer between 0 and 255.`
+    );
+  }
+  const flagsNum = Number(flagsTok);
+  if (!Number.isInteger(flagsNum) || flagsNum < 0 || flagsNum > 255) {
+    throw new Error(
+      `Invalid CAA flags "${flagsTok}". Flags must be an integer between 0 and 255.`
+    );
+  }
+
+  if (!/^[A-Za-z0-9]+$/.test(tagTok)) {
+    throw new Error(
+      `Invalid CAA tag "${tagTok}". Tag must be ASCII alphanumeric (e.g. issue, issuewild, iodef).`
+    );
+  }
+  const tagLower = tagTok.toLowerCase();
+
+  let normalizedValue;
+  if (valTok.length >= 2 && valTok.startsWith('"') && valTok.endsWith('"')) {
+    normalizedValue = valTok;
+  } else if (valTok.includes('"')) {
+    throw new Error(
+      `Invalid CAA value "${valTok}". Double quotes must wrap the entire value or be omitted.`
+    );
+  } else {
+    normalizedValue = `"${valTok}"`;
+  }
+
+  return `${flagsNum} ${tagLower} ${normalizedValue}`;
+};
+
+/**
+ * Parse and validate DNS record values (supporting multi-line values and CAA normalization).
+ * @param {string} recordType
+ * @param {string} rawValue
+ * @returns {Array<string>}
+ */
+export const parseRecordValues = (recordType, rawValue) => {
+  const lines = String(rawValue ?? '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  if (lines.length === 0) {
+    throw new Error('Record value is required.');
+  }
+
+  if (String(recordType || '').toUpperCase() === 'CAA') {
+    return lines.map(normalizeCaaValue);
+  }
+  return lines;
+};
+
+/**
  * Create a new DNS record
  * @param {Object} account - The AWS account object
  * @param {Object} zone - The hosted zone object
@@ -123,15 +212,18 @@ export const createRecord = async (account, zone, recordData) => {
       ? zone.Name
       : `${recordData.name}.${zone.Name}`;
 
+    const recordType = recordData.type || 'A';
+    const values = parseRecordValues(recordType, recordData.value);
+
     const changeBatch = {
       Changes: [
         {
           Action: 'CREATE',
           ResourceRecordSet: {
             Name: recordName,
-            Type: recordData.type || 'A',
+            Type: recordType,
             TTL: parseInt(recordData.ttl),
-            ResourceRecords: [{ Value: recordData.value }],
+            ResourceRecords: values.map((Value) => ({ Value })),
           },
         },
       ],
@@ -164,6 +256,14 @@ export const deleteRecord = async (account, zone, record) => {
       ? zone.Name
       : `${record.name}.${zone.Name}`;
 
+    const resourceRecords = String(record.value || '')
+      .split(', ')
+      .filter(Boolean)
+      .map((Value) => ({ Value }));
+    if (resourceRecords.length === 0) {
+      throw new Error('Record value cannot be empty.');
+    }
+
     const changeBatch = {
       Changes: [
         {
@@ -172,7 +272,7 @@ export const deleteRecord = async (account, zone, record) => {
             Name: recordName,
             Type: record.type || 'A',
             TTL: parseInt(record.ttl),
-            ResourceRecords: [{ Value: record.value }],
+            ResourceRecords: resourceRecords,
           },
         },
       ],

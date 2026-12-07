@@ -39,6 +39,10 @@ import {
   mergeSesBucketPolicy,
   validateSesName,
 } from '../src/services/sesReceivingService.js';
+import {
+  normalizeCaaValue,
+  parseRecordValues,
+} from '../src/services/route53Service.js';
 
 mkdirSync('docs', { recursive: true });
 
@@ -187,6 +191,9 @@ test('TUI: Route53 DNS Records screenshot', async ({ page }) => {
   expect(plain).toContain('Route53 DNS Record Manager');
   expect(plain).toContain('example.com.');
   expect(plain).toContain('203.0.113.10');
+  expect(plain).toContain('CAA');
+  expect(plain).toContain('0 issue "letsencrypt.org"');
+  expect(plain).toContain('a/A/c/C/m/t/n');
 
   await screenshotAnsiTerminal(
     page,
@@ -194,6 +201,31 @@ test('TUI: Route53 DNS Records screenshot', async ({ page }) => {
     'docs/tui-route53.png',
     'awsmanager — Route53 DNS Records'
   );
+
+  // Verify CAA normalization, validation, and Add CAA Record TUI form
+  expect(normalizeCaaValue('0 issue "letsencrypt.org"')).toBe('0 issue "letsencrypt.org"');
+  expect(normalizeCaaValue('0 issue letsencrypt.org')).toBe('0 issue "letsencrypt.org"');
+  expect(normalizeCaaValue('0 ISSUEWILD ;')).toBe('0 issuewild ";"');
+  expect(() => normalizeCaaValue('256 issue "x"')).toThrow();
+  expect(() => normalizeCaaValue('0 bad-tag "x"')).toThrow();
+  expect(parseRecordValues('CAA', '0 issue "amazon.com"\n0 issuewild ;')).toEqual([
+    '0 issue "amazon.com"',
+    '0 issuewild ";"',
+  ]);
+
+  const addCaaAnsi = await renderInkToAnsi(
+    <App
+      {...BASE_TUI_PROPS}
+      screen="records"
+      selectedResource={{ id: 'route53', name: 'Route53 DNS' }}
+      showAddRecord={true}
+      newRecord={{ name: '@', value: '', ttl: 300, type: 'CAA' }}
+    />,
+    { columns: 104, rows: 20 }
+  );
+  const addCaaPlain = stripAnsi(addCaaAnsi);
+  expect(addCaaPlain).toContain('Add CAA Record');
+  expect(addCaaPlain).toContain('Format: <flags> <tag> "<value>"');
 });
 
 test('TUI: EC2 Instances & Elastic IPs (State, IPs, Reboot Lock & EIPs) screenshot', async ({

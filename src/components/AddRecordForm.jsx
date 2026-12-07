@@ -78,6 +78,7 @@ const AddRecordForm = ({ newRecord, setNewRecord, addRecord, onCancel, loading }
           <Text>{fieldLabels[fieldName]}: </Text>
           <TextInput
             value={getValue(fieldName)}
+            placeholder={fieldName === 'value' && recordTypeLabel === 'CAA' ? '0 issue "letsencrypt.org"' : undefined}
             focus={focusedField === fieldName}
             showCursor
             onChange={(val) => setValue(fieldName, val)}
@@ -91,6 +92,14 @@ const AddRecordForm = ({ newRecord, setNewRecord, addRecord, onCancel, loading }
           />
         </Box>
       ))}
+
+      {recordTypeLabel === 'CAA' && (
+        <Box marginTop={1}>
+          <Text dimColor>
+            Format: &lt;flags&gt; &lt;tag&gt; &quot;&lt;value&gt;&quot; (tags: issue, issuewild, iodef)
+          </Text>
+        </Box>
+      )}
 
       <Box marginTop={1}>
         <Text dimColor>

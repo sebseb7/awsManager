@@ -40,6 +40,7 @@ test.beforeEach(async ({ page }) => {
       sesReceiptRules,
     }) => {
       let currentProfiles = structuredClone(profiles);
+      let currentRecords = structuredClone(records);
       let currentUsers = structuredClone(iamUsers);
       let currentSes = structuredClone(sesIdentities);
       let currentSesKeys = structuredClone(sesSenderKeys);
@@ -126,7 +127,33 @@ test.beforeEach(async ({ page }) => {
             case 'list_hosted_zones':
               return zones;
             case 'list_dns_records':
-              return records;
+              return currentRecords;
+            case 'create_dns_record': {
+              const rec = args.record || {};
+              const zoneBase = String(args.zoneName || 'example.com.').replace(/\.$/, '');
+              const rawName = String(rec.name || '').trim();
+              const formattedName =
+                !rawName || rawName === '@' ? `${zoneBase}.` : `${rawName}.${zoneBase}.`;
+              const joinedValue = String(rec.value || '')
+                .split(/\r?\n/)
+                .map((l) => l.trim())
+                .filter(Boolean)
+                .join(', ');
+              currentRecords.push({
+                name: formattedName,
+                type: rec.type,
+                value: joinedValue,
+                ttl: rec.ttl,
+              });
+              return null;
+            }
+            case 'delete_dns_record': {
+              const rec = args.record || {};
+              currentRecords = currentRecords.filter(
+                (r) => !(r.name === rec.name && r.type === rec.type && r.value === rec.value)
+              );
+              return null;
+            }
             case 'list_security_groups':
               return groups;
             case 'list_inbound_rules':
@@ -572,7 +599,22 @@ test('Desktop App: Route53, EC2, S3 IAM Keys (multiple read / single write), QR 
   await expect(page.getByText('example.com.')).toBeVisible();
   await page.getByText('example.com.').click();
   await expect(page.getByText('203.0.113.10')).toBeVisible();
+  await expect(page.getByText('0 issue "letsencrypt.org"')).toBeVisible();
   await page.screenshot({ path: 'docs/desktop-route53.png' });
+
+  // Test creating and deleting a multi-line CAA record
+  await page.getByRole('button', { name: /Add Record/i }).click();
+  await page.getByLabel('Record Type').selectOption('CAA');
+  await page.getByPlaceholder('www', { exact: true }).fill('app');
+  await page.getByLabel('Record Value').fill('0 issue "amazon.com"\n0 issuewild ";"');
+  await page.getByRole('button', { name: 'Create Record' }).click();
+  await expect(page.getByText('Created CAA record successfully.')).toBeVisible();
+  const createdCaaRow = page.locator('tr', { hasText: '0 issue "amazon.com", 0 issuewild ";"' });
+  await expect(createdCaaRow).toBeVisible();
+  await createdCaaRow.locator('button.btn-danger').click();
+  await page.locator('.modal').getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.getByText('Deleted CAA record "app.example.com.".')).toBeVisible();
+  await expect(createdCaaRow).toHaveCount(0);
 
   // 2. EC2 Instances & Elastic IPs -> state, IP, reboot, reboot lock & Elastic IP list
   await page.getByRole('button', { name: /EC2 Instances & EIPs/i }).click();
