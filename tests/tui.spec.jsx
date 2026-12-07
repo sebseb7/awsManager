@@ -41,6 +41,7 @@ import {
 } from '../src/services/sesReceivingService.js';
 import {
   normalizeCaaValue,
+  normalizeHttpsValue,
   parseRecordValues,
 } from '../src/services/route53Service.js';
 
@@ -193,7 +194,9 @@ test('TUI: Route53 DNS Records screenshot', async ({ page }) => {
   expect(plain).toContain('203.0.113.10');
   expect(plain).toContain('CAA');
   expect(plain).toContain('0 issue "letsencrypt.org"');
-  expect(plain).toContain('a/A/c/C/m/t/n');
+  expect(plain).toContain('HTTPS');
+  expect(plain).toContain('1 . alpn="h3,h2"');
+  expect(plain).toContain('a/A/c/C/h/m/t/n');
 
   await screenshotAnsiTerminal(
     page,
@@ -202,7 +205,7 @@ test('TUI: Route53 DNS Records screenshot', async ({ page }) => {
     'awsmanager — Route53 DNS Records'
   );
 
-  // Verify CAA normalization, validation, and Add CAA Record TUI form
+  // Verify CAA & HTTPS normalization, validation, and Add Record TUI forms
   expect(normalizeCaaValue('0 issue "letsencrypt.org"')).toBe('0 issue "letsencrypt.org"');
   expect(normalizeCaaValue('0 issue letsencrypt.org')).toBe('0 issue "letsencrypt.org"');
   expect(normalizeCaaValue('0 ISSUEWILD ;')).toBe('0 issuewild ";"');
@@ -211,6 +214,18 @@ test('TUI: Route53 DNS Records screenshot', async ({ page }) => {
   expect(parseRecordValues('CAA', '0 issue "amazon.com"\n0 issuewild ;')).toEqual([
     '0 issue "amazon.com"',
     '0 issuewild ";"',
+  ]);
+
+  expect(normalizeHttpsValue('1 . alpn="h3,h2"')).toBe('1 . alpn="h3,h2"');
+  expect(normalizeHttpsValue('  1   .   alpn="h3,h2" ipv4hint="203.0.113.10" ')).toBe(
+    '1 . alpn="h3,h2" ipv4hint="203.0.113.10"'
+  );
+  expect(normalizeHttpsValue('0 target.example.com.')).toBe('0 target.example.com.');
+  expect(() => normalizeHttpsValue('65536 . alpn="h3"')).toThrow();
+  expect(() => normalizeHttpsValue('0 . alpn="h3,h2"')).toThrow();
+  expect(parseRecordValues('HTTPS', '1 . alpn="h3,h2"\n10 . alpn="h2"')).toEqual([
+    '1 . alpn="h3,h2"',
+    '10 . alpn="h2"',
   ]);
 
   const addCaaAnsi = await renderInkToAnsi(
@@ -226,6 +241,20 @@ test('TUI: Route53 DNS Records screenshot', async ({ page }) => {
   const addCaaPlain = stripAnsi(addCaaAnsi);
   expect(addCaaPlain).toContain('Add CAA Record');
   expect(addCaaPlain).toContain('Format: <flags> <tag> "<value>"');
+
+  const addHttpsAnsi = await renderInkToAnsi(
+    <App
+      {...BASE_TUI_PROPS}
+      screen="records"
+      selectedResource={{ id: 'route53', name: 'Route53 DNS' }}
+      showAddRecord={true}
+      newRecord={{ name: '@', value: '', ttl: 300, type: 'HTTPS' }}
+    />,
+    { columns: 104, rows: 20 }
+  );
+  const addHttpsPlain = stripAnsi(addHttpsAnsi);
+  expect(addHttpsPlain).toContain('Add HTTPS Record');
+  expect(addHttpsPlain).toContain('Format: <priority> <target> [params]');
 });
 
 test('TUI: EC2 Instances & Elastic IPs (State, IPs, Reboot Lock & EIPs) screenshot', async ({

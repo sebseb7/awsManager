@@ -72,7 +72,7 @@ const formatRecordName = (recordName, zoneName) => {
 };
 
 /**
- * Load all DNS records for a hosted zone (A, AAAA, CNAME, MX, TXT, NS, CAA)
+ * Load all DNS records for a hosted zone (A, AAAA, CNAME, MX, TXT, NS, CAA, HTTPS)
  * @param {Object} account - The AWS account object
  * @param {Object} zone - The hosted zone object
  * @returns {Promise<Array>} Array of formatted records
@@ -88,7 +88,7 @@ export const loadRecords = async (account, zone) => {
     const response = await client.send(command);
     
     // Filter for supported record types only
-    const supportedTypes = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'CAA'];
+    const supportedTypes = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'CAA', 'HTTPS'];
     const records = (response.ResourceRecordSets || []).filter(
       record => supportedTypes.includes(record.Type)
     );
@@ -175,7 +175,60 @@ export const normalizeCaaValue = (raw) => {
 };
 
 /**
- * Parse and validate DNS record values (supporting multi-line values and CAA normalization).
+ * Validate and normalize a single HTTPS (RFC 9460) record value: <priority> <target> [params].
+ * @param {string} raw
+ * @returns {string}
+ */
+export const normalizeHttpsValue = (raw) => {
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed) {
+    throw new Error('HTTPS record value cannot be empty.');
+  }
+
+  const firstWs = trimmed.search(/\s/);
+  if (firstWs < 0) {
+    throw new Error(
+      `Invalid HTTPS record value "${trimmed}". Expected format: <priority> <target> [params] (e.g. 1 . alpn="h3,h2").`
+    );
+  }
+  const priorityTok = trimmed.slice(0, firstWs);
+  const afterPriority = trimmed.slice(firstWs).trimStart();
+  if (!afterPriority) {
+    throw new Error(
+      `Invalid HTTPS record value "${trimmed}". Expected format: <priority> <target> [params] (e.g. 1 . alpn="h3,h2").`
+    );
+  }
+  const secondWs = afterPriority.search(/\s/);
+  const targetTok = secondWs < 0 ? afterPriority : afterPriority.slice(0, secondWs);
+  const paramsTok = secondWs < 0 ? '' : afterPriority.slice(secondWs).trim();
+
+  if (!/^\d+$/.test(priorityTok)) {
+    throw new Error(
+      `Invalid HTTPS priority "${priorityTok}". Priority must be an integer between 0 and 65535 (0 for AliasMode, 1-65535 for ServiceMode).`
+    );
+  }
+  const priorityNum = Number(priorityTok);
+  if (!Number.isInteger(priorityNum) || priorityNum < 0 || priorityNum > 65535) {
+    throw new Error(
+      `Invalid HTTPS priority "${priorityTok}". Priority must be an integer between 0 and 65535 (0 for AliasMode, 1-65535 for ServiceMode).`
+    );
+  }
+  if (!targetTok) {
+    throw new Error(
+      `Invalid HTTPS record value "${trimmed}". Expected format: <priority> <target> [params] (e.g. 1 . alpn="h3,h2").`
+    );
+  }
+  if (priorityNum === 0 && paramsTok) {
+    throw new Error(
+      'HTTPS AliasMode (priority 0) must not include SvcParams. Use priority 1-65535 for ServiceMode (e.g. 1 . alpn="h3,h2").'
+    );
+  }
+
+  return paramsTok ? `${priorityNum} ${targetTok} ${paramsTok}` : `${priorityNum} ${targetTok}`;
+};
+
+/**
+ * Parse and validate DNS record values (supporting multi-line values and CAA/HTTPS normalization).
  * @param {string} recordType
  * @param {string} rawValue
  * @returns {Array<string>}
@@ -190,8 +243,12 @@ export const parseRecordValues = (recordType, rawValue) => {
     throw new Error('Record value is required.');
   }
 
-  if (String(recordType || '').toUpperCase() === 'CAA') {
+  const upper = String(recordType || '').toUpperCase();
+  if (upper === 'CAA') {
     return lines.map(normalizeCaaValue);
+  }
+  if (upper === 'HTTPS') {
+    return lines.map(normalizeHttpsValue);
   }
   return lines;
 };

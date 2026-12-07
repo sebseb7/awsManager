@@ -78,7 +78,13 @@ const AddRecordForm = ({ newRecord, setNewRecord, addRecord, onCancel, loading }
           <Text>{fieldLabels[fieldName]}: </Text>
           <TextInput
             value={getValue(fieldName)}
-            placeholder={fieldName === 'value' && recordTypeLabel === 'CAA' ? '0 issue "letsencrypt.org"' : undefined}
+            placeholder={
+              fieldName === 'value' && recordTypeLabel === 'CAA'
+                ? '0 issue "letsencrypt.org"'
+                : fieldName === 'value' && recordTypeLabel === 'HTTPS'
+                ? '1 . alpn="h3,h2"'
+                : undefined
+            }
             focus={focusedField === fieldName}
             showCursor
             onChange={(val) => setValue(fieldName, val)}
@@ -97,6 +103,14 @@ const AddRecordForm = ({ newRecord, setNewRecord, addRecord, onCancel, loading }
         <Box marginTop={1}>
           <Text dimColor>
             Format: &lt;flags&gt; &lt;tag&gt; &quot;&lt;value&gt;&quot; (tags: issue, issuewild, iodef)
+          </Text>
+        </Box>
+      )}
+
+      {recordTypeLabel === 'HTTPS' && (
+        <Box marginTop={1}>
+          <Text dimColor>
+            Format: &lt;priority&gt; &lt;target&gt; [params] (e.g. 1 . alpn=&quot;h3,h2&quot;)
           </Text>
         </Box>
       )}

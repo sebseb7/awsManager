@@ -9,7 +9,7 @@ interface Props {
   onSuccess: (msg: string) => void;
 }
 
-const RECORD_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'CAA'];
+const RECORD_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'CAA', 'HTTPS'];
 
 function validateAndFormatCaaLines(raw: string): string {
   const lines = raw
@@ -69,6 +69,57 @@ function validateAndFormatCaaLines(raw: string): string {
       normalizedVal = `"${valTok}"`;
     }
     return `${flagsNum} ${tagLower} ${normalizedVal}`;
+  });
+  return normalized.join('\n');
+}
+
+function validateAndFormatHttpsLines(raw: string): string {
+  const lines = raw
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length === 0) {
+    throw new Error('Record value is required.');
+  }
+  const normalized = lines.map((line) => {
+    const firstWs = line.search(/\s/);
+    if (firstWs < 0) {
+      throw new Error(
+        `Invalid HTTPS record value "${line}". Expected format: <priority> <target> [params] (e.g. 1 . alpn="h3,h2").`
+      );
+    }
+    const priorityTok = line.slice(0, firstWs);
+    const afterPriority = line.slice(firstWs).trimStart();
+    if (!afterPriority) {
+      throw new Error(
+        `Invalid HTTPS record value "${line}". Expected format: <priority> <target> [params] (e.g. 1 . alpn="h3,h2").`
+      );
+    }
+    const secondWs = afterPriority.search(/\s/);
+    const targetTok = secondWs < 0 ? afterPriority : afterPriority.slice(0, secondWs);
+    const paramsTok = secondWs < 0 ? '' : afterPriority.slice(secondWs).trim();
+    if (!/^\d+$/.test(priorityTok)) {
+      throw new Error(
+        `Invalid HTTPS priority "${priorityTok}". Priority must be an integer between 0 and 65535 (0 for AliasMode, 1-65535 for ServiceMode).`
+      );
+    }
+    const priorityNum = Number(priorityTok);
+    if (!Number.isInteger(priorityNum) || priorityNum < 0 || priorityNum > 65535) {
+      throw new Error(
+        `Invalid HTTPS priority "${priorityTok}". Priority must be an integer between 0 and 65535 (0 for AliasMode, 1-65535 for ServiceMode).`
+      );
+    }
+    if (!targetTok) {
+      throw new Error(
+        `Invalid HTTPS record value "${line}". Expected format: <priority> <target> [params] (e.g. 1 . alpn="h3,h2").`
+      );
+    }
+    if (priorityNum === 0 && paramsTok) {
+      throw new Error(
+        'HTTPS AliasMode (priority 0) must not include SvcParams. Use priority 1-65535 for ServiceMode (e.g. 1 . alpn="h3,h2").'
+      );
+    }
+    return paramsTok ? `${priorityNum} ${targetTok} ${paramsTok}` : `${priorityNum} ${targetTok}`;
   });
   return normalized.join('\n');
 }
@@ -139,6 +190,16 @@ export const Route53View: React.FC<Props> = ({ account, onError, onSuccess }) =>
         recordToCreate = {
           ...newRec,
           value: validateAndFormatCaaLines(newRec.value),
+        };
+      } catch (err) {
+        onError(err instanceof Error ? err.message : String(err));
+        return;
+      }
+    } else if (newRec.type === 'HTTPS') {
+      try {
+        recordToCreate = {
+          ...newRec,
+          value: validateAndFormatHttpsLines(newRec.value),
         };
       } catch (err) {
         onError(err instanceof Error ? err.message : String(err));
@@ -282,7 +343,7 @@ export const Route53View: React.FC<Props> = ({ account, onError, onSuccess }) =>
         ) : filteredRecords.length === 0 ? (
           <div className="empty-state">
             <h3>No DNS records found</h3>
-            <p>Add an A, AAAA, CNAME, MX, TXT, NS, or CAA record to get started.</p>
+            <p>Add an A, AAAA, CNAME, MX, TXT, NS, CAA, or HTTPS record to get started.</p>
           </div>
         ) : (
           <div className="table-wrap">
@@ -382,6 +443,21 @@ export const Route53View: React.FC<Props> = ({ account, onError, onSuccess }) =>
                     />
                     <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                       Format: &lt;flags&gt; &lt;tag&gt; "&lt;value&gt;" — one per line for multiple CAA entries (tags: issue, issuewild, iodef).
+                    </span>
+                  </>
+                ) : newRec.type === 'HTTPS' ? (
+                  <>
+                    <textarea
+                      aria-label="Record Value"
+                      className="mono"
+                      rows={3}
+                      placeholder={'1 . alpn="h3,h2"\n1 . alpn="h3,h2" ipv4hint="203.0.113.10"'}
+                      value={newRec.value}
+                      onChange={(e) => setNewRec((p) => ({ ...p, value: e.target.value }))}
+                      required
+                    />
+                    <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                      Format: &lt;priority&gt; &lt;target&gt; [params] — e.g. 1 . alpn="h3,h2" for HTTP/3 (priority 0 for AliasMode, 1–65535 for ServiceMode; one per line).
                     </span>
                   </>
                 ) : (

@@ -66,7 +66,7 @@ const RecordsScreen = ({
       )}
       {!showAddRecord && !showDeleteConfirm && records.length > 0 && (
         <Box marginTop={1}>
-          <Text dimColor>Use up/down arrows, d to delete, a/A/c/C/m/t/n to create records, or press escape to go back</Text>
+          <Text dimColor>Use up/down arrows, d to delete, a/A/c/C/h/m/t/n to create records, or press escape to go back</Text>
         </Box>
       )}
     </Box>

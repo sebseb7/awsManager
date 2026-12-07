@@ -204,7 +204,7 @@ pub async fn list_dns_records(
         .await
         .map_err(|e| format!("Failed to load DNS records: {}", format_aws_err(&e)))?;
 
-    let supported = ["A", "AAAA", "CNAME", "MX", "TXT", "NS", "CAA"];
+    let supported = ["A", "AAAA", "CNAME", "MX", "TXT", "NS", "CAA", "HTTPS"];
     let records = resp
         .resource_record_sets()
         .iter()
@@ -293,6 +293,66 @@ pub fn normalize_caa_value(raw: &str) -> Result<String, String> {
     Ok(format!("{} {} {}", flags_num, tag_lower, normalized_value))
 }
 
+pub fn normalize_https_value(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("HTTPS record value cannot be empty.".to_string());
+    }
+
+    let first_ws = trimmed.find(char::is_whitespace).ok_or_else(|| {
+        format!(
+            "Invalid HTTPS record value \"{}\". Expected format: <priority> <target> [params] (e.g. 1 . alpn=\"h3,h2\").",
+            trimmed
+        )
+    })?;
+    let priority_tok = &trimmed[..first_ws];
+    let after_priority = trimmed[first_ws..].trim_start();
+    if after_priority.is_empty() {
+        return Err(format!(
+            "Invalid HTTPS record value \"{}\". Expected format: <priority> <target> [params] (e.g. 1 . alpn=\"h3,h2\").",
+            trimmed
+        ));
+    }
+
+    let (target_tok, params_tok) = match after_priority.find(char::is_whitespace) {
+        Some(idx) => (&after_priority[..idx], after_priority[idx..].trim()),
+        None => (after_priority, ""),
+    };
+
+    if !priority_tok.chars().all(|c| c.is_ascii_digit()) {
+        return Err(format!(
+            "Invalid HTTPS priority \"{}\". Priority must be an integer between 0 and 65535 (0 for AliasMode, 1-65535 for ServiceMode).",
+            priority_tok
+        ));
+    }
+    let priority_num: u16 = priority_tok.parse::<u16>().map_err(|_| {
+        format!(
+            "Invalid HTTPS priority \"{}\". Priority must be an integer between 0 and 65535 (0 for AliasMode, 1-65535 for ServiceMode).",
+            priority_tok
+        )
+    })?;
+
+    if target_tok.is_empty() {
+        return Err(format!(
+            "Invalid HTTPS record value \"{}\". Expected format: <priority> <target> [params] (e.g. 1 . alpn=\"h3,h2\").",
+            trimmed
+        ));
+    }
+
+    if priority_num == 0 && !params_tok.is_empty() {
+        return Err(
+            "HTTPS AliasMode (priority 0) must not include SvcParams. Use priority 1-65535 for ServiceMode (e.g. 1 . alpn=\"h3,h2\")."
+                .to_string(),
+        );
+    }
+
+    if params_tok.is_empty() {
+        Ok(format!("{} {}", priority_num, target_tok))
+    } else {
+        Ok(format!("{} {} {}", priority_num, target_tok, params_tok))
+    }
+}
+
 pub fn parse_record_values(record_type: &str, raw_value: &str) -> Result<Vec<String>, String> {
     let lines: Vec<&str> = raw_value
         .lines()
@@ -306,6 +366,8 @@ pub fn parse_record_values(record_type: &str, raw_value: &str) -> Result<Vec<Str
 
     if record_type.eq_ignore_ascii_case("CAA") {
         lines.into_iter().map(normalize_caa_value).collect()
+    } else if record_type.eq_ignore_ascii_case("HTTPS") {
+        lines.into_iter().map(normalize_https_value).collect()
     } else {
         Ok(lines.into_iter().map(|s| s.to_string()).collect())
     }
@@ -699,5 +761,51 @@ mod tests {
         let a = parse_record_values("A", "  203.0.113.10 \n").unwrap();
         assert_eq!(a, vec!["203.0.113.10".to_string()]);
         assert!(parse_record_values("CAA", "   \n  ").is_err());
+
+        let https = parse_record_values(
+            "HTTPS",
+            "  1   .   alpn=\"h3,h2\"  \n  10 . alpn=\"h2\" ipv4hint=\"203.0.113.10\" \n",
+        )
+        .unwrap();
+        assert_eq!(
+            https,
+            vec![
+                r#"1 . alpn="h3,h2""#.to_string(),
+                r#"10 . alpn="h2" ipv4hint="203.0.113.10""#.to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn route53_sdk_supports_https_rrtype() {
+        assert_eq!(RrType::from("HTTPS"), RrType::Https);
+        assert_eq!(RrType::Https.as_str(), "HTTPS");
+    }
+
+    #[test]
+    fn normalize_https_value_accepts_valid_inputs() {
+        assert_eq!(
+            normalize_https_value(r#"1 . alpn="h3,h2""#).unwrap(),
+            r#"1 . alpn="h3,h2""#
+        );
+        assert_eq!(
+            normalize_https_value(r#"  1   .   alpn="h3,h2" ipv4hint="203.0.113.10"  "#).unwrap(),
+            r#"1 . alpn="h3,h2" ipv4hint="203.0.113.10""#
+        );
+        assert_eq!(
+            normalize_https_value("0 target.example.com.").unwrap(),
+            "0 target.example.com."
+        );
+        assert_eq!(normalize_https_value("1 .").unwrap(), "1 .");
+    }
+
+    #[test]
+    fn normalize_https_value_rejects_invalid_inputs() {
+        assert!(normalize_https_value("").is_err());
+        assert!(normalize_https_value("   ").is_err());
+        assert!(normalize_https_value("1").is_err());
+        assert!(normalize_https_value(r#"65536 . alpn="h3""#).is_err());
+        assert!(normalize_https_value(r#"-1 . alpn="h3""#).is_err());
+        assert!(normalize_https_value(r#"0 . alpn="h3,h2""#).is_err());
     }
 }

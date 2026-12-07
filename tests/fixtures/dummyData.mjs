@@ -23,7 +23,7 @@ export const DUMMY_HOSTED_ZONES = [
   {
     id: 'Z0123456789ABCDEF',
     name: 'example.com.',
-    recordCount: 7,
+    recordCount: 8,
     isPrivate: false,
   },
   {
@@ -42,6 +42,7 @@ export const DUMMY_DNS_RECORDS = [
   { name: 'example.com.', type: 'TXT', value: '"v=spf1 include:_spf.example.com ~all"', ttl: 300 },
   { name: 'ipv6.example.com.', type: 'AAAA', value: '2001:db8::1', ttl: 300 },
   { name: 'example.com.', type: 'CAA', value: '0 issue "letsencrypt.org"', ttl: 300 },
+  { name: 'example.com.', type: 'HTTPS', value: '1 . alpn="h3,h2"', ttl: 300 },
 ];
 
 export const DUMMY_SECURITY_GROUPS = [

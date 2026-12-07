@@ -600,6 +600,7 @@ test('Desktop App: Route53, EC2, S3 IAM Keys (multiple read / single write), QR 
   await page.getByText('example.com.').click();
   await expect(page.getByText('203.0.113.10')).toBeVisible();
   await expect(page.getByText('0 issue "letsencrypt.org"')).toBeVisible();
+  await expect(page.getByText('1 . alpn="h3,h2"')).toBeVisible();
   await page.screenshot({ path: 'docs/desktop-route53.png' });
 
   // Test creating and deleting a multi-line CAA record
@@ -615,6 +616,22 @@ test('Desktop App: Route53, EC2, S3 IAM Keys (multiple read / single write), QR 
   await page.locator('.modal').getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(page.getByText('Deleted CAA record "app.example.com.".')).toBeVisible();
   await expect(createdCaaRow).toHaveCount(0);
+
+  // Test creating and deleting an HTTPS (SVCB) HTTP/3 record
+  await page.getByRole('button', { name: /Add Record/i }).click();
+  await page.getByLabel('Record Type').selectOption('HTTPS');
+  await page.getByPlaceholder('www', { exact: true }).fill('cdn');
+  await page.getByLabel('Record Value').fill('1 . alpn="h3,h2" ipv4hint="203.0.113.10"');
+  await page.getByRole('button', { name: 'Create Record' }).click();
+  await expect(page.getByText('Created HTTPS record successfully.')).toBeVisible();
+  const createdHttpsRow = page.locator('tr', {
+    hasText: '1 . alpn="h3,h2" ipv4hint="203.0.113.10"',
+  });
+  await expect(createdHttpsRow).toBeVisible();
+  await createdHttpsRow.locator('button.btn-danger').click();
+  await page.locator('.modal').getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.getByText('Deleted HTTPS record "cdn.example.com.".')).toBeVisible();
+  await expect(createdHttpsRow).toHaveCount(0);
 
   // 2. EC2 Instances & Elastic IPs -> state, IP, reboot, reboot lock & Elastic IP list
   await page.getByRole('button', { name: /EC2 Instances & EIPs/i }).click();
