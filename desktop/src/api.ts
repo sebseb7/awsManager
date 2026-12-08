@@ -5,6 +5,7 @@ import type {
   AddRuleInput,
   AuthStatus,
   AwsProfile,
+  BucketCorsResult,
   BucketIamUser,
   CreatedIamUser,
   CreatedSesSenderKey,
@@ -109,6 +110,8 @@ export const api = {
     invoke<void>('delete_object', { profile, bucketName, key }),
   getBucketRegion: (profile: string, bucketName: string) =>
     invoke<string>('get_bucket_region', { profile, bucketName }),
+  setBucketCors: (profile: string, bucketName: string, enabled: boolean) =>
+    invoke<BucketCorsResult>('set_bucket_cors', { profile, bucketName, enabled }),
   createBucketIamUsers: (
     profile: string,
     bucketName: string,

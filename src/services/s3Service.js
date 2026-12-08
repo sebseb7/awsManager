@@ -9,6 +9,9 @@ import {
   CreateBucketCommand,
   DeleteBucketCommand,
   GetBucketLocationCommand,
+  GetBucketCorsCommand,
+  PutBucketCorsCommand,
+  DeleteBucketCorsCommand,
   ListObjectsV2Command,
   PutObjectCommand,
   GetObjectCommand,
@@ -139,6 +142,118 @@ export const getBucketRegion = async (account, bucketName) => {
   }
 };
 
+export const DEFAULT_BROWSER_CORS_RULES = [
+  {
+    AllowedOrigins: ['*'],
+    AllowedMethods: ['GET'],
+    ExposeHeaders: ['x-amz-bucket-region'],
+  },
+];
+
+export const buildDefaultBrowserCorsConfig = () => ({
+  CORSRules: DEFAULT_BROWSER_CORS_RULES.map((rule) => ({
+    AllowedOrigins: [...rule.AllowedOrigins],
+    AllowedMethods: [...rule.AllowedMethods],
+    ExposeHeaders: [...rule.ExposeHeaders],
+  })),
+});
+
+export const formatCorsSummary = (rules) => {
+  if (!Array.isArray(rules) || rules.length === 0) return '';
+  const first = rules[0] || {};
+  const methods = (first.AllowedMethods || []).join(', ');
+  const originsList = first.AllowedOrigins || [];
+  const origins =
+    originsList.length === 0
+      ? '-'
+      : originsList.length === 1
+        ? originsList[0]
+        : `${originsList[0]} (+${originsList.length - 1})`;
+  const base = methods ? `${methods} · ${origins}` : origins;
+  return rules.length > 1 ? `${base} (+${rules.length - 1} rules)` : base;
+};
+
+export const isNoSuchCorsError = (err) => {
+  const code = err?.name || err?.Code || err?.code || '';
+  const message = String(err?.message || '');
+  if (String(code).toLowerCase() === 'nosuchcorsconfiguration') return true;
+  if (
+    message.includes('NoSuchCORSConfiguration') ||
+    message.toLowerCase().includes('cors configuration does not exist')
+  ) {
+    return true;
+  }
+  return false;
+};
+
+/**
+ * Fetch CORS status for an S3 bucket.
+ * Returns { corsEnabled: true|false|null, corsSummary: string }.
+ * @param {Object} account
+ * @param {string} bucketName
+ * @param {S3Client} [sharedClient]
+ * @returns {Promise<{ corsEnabled: boolean | null, corsSummary: string }>}
+ */
+export const getBucketCorsStatus = async (account, bucketName, sharedClient = null) => {
+  const client = sharedClient || createS3Client(account);
+  try {
+    const resp = await client.send(new GetBucketCorsCommand({ Bucket: bucketName }));
+    const rules = resp.CORSRules || [];
+    if (rules.length === 0) {
+      return { corsEnabled: false, corsSummary: '' };
+    }
+    return { corsEnabled: true, corsSummary: formatCorsSummary(rules) };
+  } catch (err) {
+    if (isNoSuchCorsError(err)) {
+      return { corsEnabled: false, corsSummary: '' };
+    }
+    return { corsEnabled: null, corsSummary: '' };
+  }
+};
+
+/**
+ * Enable or disable browser read-only CORS on an S3 bucket.
+ * @param {Object} account
+ * @param {string} bucketName
+ * @param {boolean} enabled
+ * @returns {Promise<{ bucketName: string, corsEnabled: boolean, corsSummary: string, message: string }>}
+ */
+export const setBucketCors = async (account, bucketName, enabled) => {
+  const client = createS3Client(account);
+  if (enabled) {
+    try {
+      const corsConfig = buildDefaultBrowserCorsConfig();
+      await client.send(
+        new PutBucketCorsCommand({
+          Bucket: bucketName,
+          CORSConfiguration: corsConfig,
+        })
+      );
+      const corsSummary = formatCorsSummary(corsConfig.CORSRules);
+      return {
+        bucketName,
+        corsEnabled: true,
+        corsSummary,
+        message: `Enabled browser read-only CORS (GET · * · ExposeHeaders: x-amz-bucket-region) on "${bucketName}".`,
+      };
+    } catch (err) {
+      throw new Error(`Failed to enable CORS on bucket "${bucketName}": ${err.message}`);
+    }
+  } else {
+    try {
+      await client.send(new DeleteBucketCorsCommand({ Bucket: bucketName }));
+      return {
+        bucketName,
+        corsEnabled: false,
+        corsSummary: '',
+        message: `Disabled CORS on bucket "${bucketName}".`,
+      };
+    } catch (err) {
+      throw new Error(`Failed to disable CORS on bucket "${bucketName}": ${err.message}`);
+    }
+  }
+};
+
 /**
  * List all S3 buckets in the account
  * @param {Object} account
@@ -152,8 +267,24 @@ export const loadBuckets = async (account) => {
       name: b.Name,
       creationDate: b.CreationDate,
       formattedDate: formatDate(b.CreationDate),
+      corsEnabled: null,
+      corsSummary: '',
     }));
-    return buckets.sort((a, b) => a.name.localeCompare(b.name));
+    buckets.sort((a, b) => a.name.localeCompare(b.name));
+
+    const concurrency = 8;
+    let cursor = 0;
+    const workers = Array.from({ length: Math.min(concurrency, buckets.length) }, async () => {
+      while (cursor < buckets.length) {
+        const idx = cursor++;
+        const status = await getBucketCorsStatus(account, buckets[idx].name, client);
+        buckets[idx].corsEnabled = status.corsEnabled;
+        buckets[idx].corsSummary = status.corsSummary;
+      }
+    });
+    await Promise.all(workers);
+
+    return buckets;
   } catch (err) {
     throw new Error(`Failed to load S3 buckets: ${err.message}`);
   }

@@ -12,7 +12,7 @@ use ec2::{AddRuleInput, Ec2InstanceDto, ElasticIpDto, InboundRuleDto, SecurityGr
 use iam::{BucketIamUserDto, CreatedIamUserDto};
 use profiles::{AccountInput, AuthStatus, AwsProfile};
 use route53::{DnsRecordDto, HostedZoneDto, RecordInput};
-use s3::{BucketDto, S3ObjectDto};
+use s3::{BucketCorsDto, BucketDto, S3ObjectDto};
 use ses::SesIdentityDto;
 use ses_receiving::{
     SesReceiptRuleInput, SesReceiptRuleSetDetailDto, SesReceiptRuleSetSummaryDto,
@@ -260,6 +260,15 @@ async fn delete_object(
 #[tauri::command]
 async fn get_bucket_region(profile: String, bucket_name: String) -> Result<String, String> {
     s3::get_bucket_region(&profile, &bucket_name).await
+}
+
+#[tauri::command]
+async fn set_bucket_cors(
+    profile: String,
+    bucket_name: String,
+    enabled: bool,
+) -> Result<BucketCorsDto, String> {
+    s3::set_bucket_cors(&profile, &bucket_name, enabled).await
 }
 
 #[tauri::command]
@@ -512,6 +521,7 @@ pub fn run() {
             download_object,
             delete_object,
             get_bucket_region,
+            set_bucket_cors,
             create_bucket_iam_users,
             list_bucket_iam_users,
             create_bucket_iam_user,

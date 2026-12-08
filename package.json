@@ -1,6 +1,6 @@
 {
   "name": "awsmanager",
-  "version": "2.7.1",
+  "version": "2.8.0",
   "description": "CLI and desktop tool for managing AWS Route53, EC2, S3, SES, and credential profiles across multiple accounts",
   "main": "dist/cli.cjs",
   "type": "module",

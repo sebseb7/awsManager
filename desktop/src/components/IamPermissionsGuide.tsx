@@ -114,7 +114,7 @@ export const IamPermissionsGuide: React.FC<Props> = ({ defaultExpanded = false }
         Sid: 'S3BucketsAndObjects',
         Effect: 'Allow',
         Action: readOnly
-          ? ['s3:ListBucket', 's3:GetBucketLocation', 's3:GetObject']
+          ? ['s3:ListBucket', 's3:GetBucketLocation', 's3:GetBucketCORS', 's3:GetObject']
           : [
               's3:CreateBucket',
               's3:DeleteBucket',
@@ -124,6 +124,7 @@ export const IamPermissionsGuide: React.FC<Props> = ({ defaultExpanded = false }
               's3:PutObject',
               's3:DeleteObject',
               's3:*BucketPolicy',
+              's3:*BucketCORS',
             ],
         Resource: ['arn:aws:s3:::*', 'arn:aws:s3:::*/*'],
       });
@@ -147,9 +148,7 @@ export const IamPermissionsGuide: React.FC<Props> = ({ defaultExpanded = false }
           'iam:CreateUser',
           'iam:DeleteUser',
           'iam:TagUser',
-          'iam:PutUserPolicy',
-          'iam:ListUserPolicies',
-          'iam:DeleteUserPolicy',
+          'iam:*UserPolic*',
           'iam:*AccessKey*',
         ],
         Resource: scopedIamResources.length === 1 ? scopedIamResources[0] : scopedIamResources,

@@ -44,6 +44,11 @@ import {
   normalizeHttpsValue,
   parseRecordValues,
 } from '../src/services/route53Service.js';
+import {
+  buildDefaultBrowserCorsConfig,
+  formatCorsSummary,
+  isNoSuchCorsError,
+} from '../src/services/s3Service.js';
 
 mkdirSync('docs', { recursive: true });
 
@@ -315,6 +320,55 @@ test('TUI: S3 Bucket IAM Keys (Write 1/1 + multiple Read keys) screenshot', asyn
     'docs/tui-s3-keys.png',
     'awsmanager — S3 Bucket IAM Keys'
   );
+
+  // Verify S3 CORS config builder, summary formatting, error detection, and TUI bucket CORS display
+  const corsCfg = buildDefaultBrowserCorsConfig();
+  expect(corsCfg.CORSRules).toEqual([
+    {
+      AllowedOrigins: ['*'],
+      AllowedMethods: ['GET'],
+      ExposeHeaders: ['x-amz-bucket-region'],
+    },
+  ]);
+  expect(formatCorsSummary(corsCfg.CORSRules)).toBe('GET · *');
+  expect(
+    formatCorsSummary([
+      { AllowedOrigins: ['https://a.example.com', 'https://b.example.com'], AllowedMethods: ['GET', 'HEAD'] },
+      { AllowedOrigins: ['*'], AllowedMethods: ['PUT'] },
+    ])
+  ).toBe('GET, HEAD · https://a.example.com (+1) (+1 rules)');
+  expect(isNoSuchCorsError({ name: 'NoSuchCORSConfiguration' })).toBe(true);
+  expect(isNoSuchCorsError({ message: 'The CORS configuration does not exist' })).toBe(true);
+  expect(isNoSuchCorsError({ name: 'AccessDenied', message: 'Access Denied' })).toBe(false);
+
+  const bucketsAnsi = await renderInkToAnsi(
+    <App
+      {...BASE_TUI_PROPS}
+      screen="s3-buckets"
+      selectedResource={{ id: 's3', name: 'S3 Buckets' }}
+      selectedBucketIndex={0}
+    />,
+    { columns: 108, rows: 18 }
+  );
+  const bucketsPlain = stripAnsi(bucketsAnsi);
+  expect(bucketsPlain).toContain('CORS');
+  expect(bucketsPlain).toContain('ON (GET · *)');
+  expect(bucketsPlain).toContain('OFF');
+  expect(bucketsPlain).toContain('c to toggle CORS');
+
+  const addBucketAnsi = await renderInkToAnsi(
+    <App
+      {...BASE_TUI_PROPS}
+      screen="s3-buckets"
+      selectedResource={{ id: 's3', name: 'S3 Buckets' }}
+      showAddBucket={true}
+      bucketFormData={{ name: 'new-web-bucket', region: 'eu-central-1', iamAccess: 'read-only', enableCors: true }}
+    />,
+    { columns: 108, rows: 18 }
+  );
+  const addBucketPlain = stripAnsi(addBucketAnsi);
+  expect(addBucketPlain).toContain('Browser CORS:');
+  expect(addBucketPlain).toContain('On (GET · * · ExposeHeaders: x-amz-bucket-region)');
 });
 
 test('TUI: Recreated IAM Key with terminal QR code screenshot', async ({ page }) => {

@@ -41,6 +41,7 @@ test.beforeEach(async ({ page }) => {
     }) => {
       let currentProfiles = structuredClone(profiles);
       let currentRecords = structuredClone(records);
+      let currentBuckets = structuredClone(buckets);
       let currentUsers = structuredClone(iamUsers);
       let currentSes = structuredClone(sesIdentities);
       let currentSesKeys = structuredClone(sesSenderKeys);
@@ -271,7 +272,24 @@ test.beforeEach(async ({ page }) => {
                 : `Released Elastic IP ${args.allocationId}.`;
             }
             case 'list_buckets':
-              return buckets;
+              return currentBuckets;
+            case 'set_bucket_cors': {
+              const enabled = Boolean(args.enabled);
+              const summary = enabled ? 'GET · *' : '';
+              currentBuckets = currentBuckets.map((b) =>
+                b.name === args.bucketName
+                  ? { ...b, corsEnabled: enabled, corsSummary: summary }
+                  : b
+              );
+              return {
+                bucketName: args.bucketName,
+                corsEnabled: enabled,
+                corsSummary: summary,
+                message: enabled
+                  ? `Enabled browser read-only CORS (GET · * · ExposeHeaders: x-amz-bucket-region) on "${args.bucketName}".`
+                  : `Disabled CORS on bucket "${args.bucketName}".`,
+              };
+            }
             case 'list_bucket_objects':
               return objects;
             case 'get_bucket_region':
@@ -679,10 +697,27 @@ test('Desktop App: Route53, EC2, S3 IAM Keys (multiple read / single write), QR 
   await expect(page.getByText('Public HTTPS traffic')).toBeVisible();
   await page.screenshot({ path: 'docs/desktop-ec2.png' });
 
-  // 3. S3 Buckets -> open IAM Keys modal for acme-backups-prod
+  // 3. S3 Buckets -> verify & toggle Browser CORS, then open IAM Keys modal for acme-backups-prod
   await page.getByRole('button', { name: /S3 Buckets/i }).click();
   await expect(page.getByText('acme-backups-prod')).toBeVisible();
   const backupRow = page.locator('tr', { hasText: 'acme-backups-prod' });
+  await expect(backupRow.getByRole('button', { name: 'Toggle CORS for acme-backups-prod' })).toContainText('CORS On');
+
+  const mobileUploadsRow = page.locator('tr', { hasText: 'acme-mobile-uploads' });
+  const mobileCorsBtn = mobileUploadsRow.getByRole('button', { name: 'Toggle CORS for acme-mobile-uploads' });
+  await expect(mobileCorsBtn).toContainText('CORS Off');
+  await mobileCorsBtn.click();
+  await expect(
+    page.getByText(
+      'Enabled browser read-only CORS (GET · * · ExposeHeaders: x-amz-bucket-region) on "acme-mobile-uploads".'
+    )
+  ).toBeVisible();
+  await expect(mobileCorsBtn).toContainText('CORS On');
+  await expect(mobileUploadsRow.getByText('GET · *')).toBeVisible();
+  await mobileCorsBtn.click();
+  await expect(page.getByText('Disabled CORS on bucket "acme-mobile-uploads".')).toBeVisible();
+  await expect(mobileCorsBtn).toContainText('CORS Off');
+
   await backupRow.getByRole('button', { name: /Keys/i }).click();
 
   // Verify 1/1 write key cap (no Create Write Key button) and 3 read keys
@@ -810,6 +845,7 @@ test('Desktop App: Route53, EC2, S3 IAM Keys (multiple read / single write), QR 
   await expect(page.getByText('ses:CreateEmailIdentity')).toBeVisible();
   await expect(page.getByText('ses:*ReceiptRule*')).toBeVisible();
   await expect(page.getByText('s3:*BucketPolicy')).toBeVisible();
+  await expect(page.getByText('s3:*BucketCORS')).toBeVisible();
   const policyText = await page.locator('pre.code-block').innerText();
   expect(policyText.length).toBeLessThanOrEqual(2048);
   expect(policyText.replace(/\s+/g, '').length).toBeLessThanOrEqual(2048);

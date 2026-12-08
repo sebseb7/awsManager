@@ -1,17 +1,35 @@
 use crate::aws_client::{build_sdk_config, format_aws_err};
+use aws_sdk_s3::error::ProvideErrorMetadata;
 use aws_sdk_s3::primitives::ByteStream;
-use aws_sdk_s3::types::{BucketLocationConstraint, CreateBucketConfiguration};
+use aws_sdk_s3::types::{
+    BucketLocationConstraint, CorsConfiguration, CorsRule, CreateBucketConfiguration,
+};
 use aws_sdk_s3::Client;
+use aws_types::SdkConfig;
 use serde::Serialize;
 use std::path::Path;
+use std::sync::Arc;
 use tokio::fs;
 use tokio::io::AsyncWriteExt;
+use tokio::sync::Semaphore;
+use tokio::task::JoinSet;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BucketDto {
     pub name: String,
     pub creation_date: String,
+    pub cors_enabled: Option<bool>,
+    pub cors_summary: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BucketCorsDto {
+    pub bucket_name: String,
+    pub cors_enabled: bool,
+    pub cors_summary: String,
+    pub message: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -89,11 +107,76 @@ pub async fn get_bucket_region(profile: &str, bucket_name: &str) -> Result<Strin
     Ok(fallback_region)
 }
 
-pub async fn client_for_bucket(profile: &str, bucket_name: &str) -> Result<Client, String> {
-    let base_config = build_sdk_config(profile, None).await?;
-    let base_client = Client::new(&base_config);
+pub fn build_default_browser_cors_configuration() -> Result<CorsConfiguration, String> {
+    let rule = CorsRule::builder()
+        .allowed_origins("*")
+        .allowed_methods("GET")
+        .expose_headers("x-amz-bucket-region")
+        .build()
+        .map_err(|e| format!("Failed to build CORS rule: {}", e))?;
 
-    if let Ok(loc) = base_client.get_bucket_location().bucket(bucket_name).send().await {
+    CorsConfiguration::builder()
+        .cors_rules(rule)
+        .build()
+        .map_err(|e| format!("Failed to build CORS configuration: {}", e))
+}
+
+pub fn format_cors_rules_summary(rules: &[CorsRule]) -> String {
+    let Some(first) = rules.first() else {
+        return String::new();
+    };
+    let methods = first.allowed_methods().join(", ");
+    let origins = match first.allowed_origins() {
+        [] => "-".to_string(),
+        [only] => only.clone(),
+        [first_origin, rest @ ..] => format!("{} (+{})", first_origin, rest.len()),
+    };
+    let base = if methods.is_empty() {
+        origins
+    } else {
+        format!("{} · {}", methods, origins)
+    };
+    if rules.len() > 1 {
+        format!("{} (+{} rules)", base, rules.len() - 1)
+    } else {
+        base
+    }
+}
+
+pub fn is_no_such_cors_error(code: Option<&str>, message: Option<&str>) -> bool {
+    if let Some(c) = code {
+        if c.eq_ignore_ascii_case("NoSuchCORSConfiguration") {
+            return true;
+        }
+    }
+    if let Some(m) = message {
+        if m.contains("NoSuchCORSConfiguration")
+            || m.to_ascii_lowercase()
+                .contains("cors configuration does not exist")
+        {
+            return true;
+        }
+    }
+    false
+}
+
+async fn client_for_bucket_with_base(
+    profile: &str,
+    bucket_name: &str,
+    base_config: &SdkConfig,
+    base_client: &Client,
+) -> Result<Client, String> {
+    let base_region = base_config
+        .region()
+        .map(|r| r.as_ref().to_string())
+        .unwrap_or_else(|| "us-east-1".to_string());
+
+    if let Ok(loc) = base_client
+        .get_bucket_location()
+        .bucket(bucket_name)
+        .send()
+        .await
+    {
         let region_str = match loc.location_constraint() {
             Some(c) if !c.as_str().is_empty() => {
                 if c.as_str() == "EU" {
@@ -104,15 +187,56 @@ pub async fn client_for_bucket(profile: &str, bucket_name: &str) -> Result<Clien
             }
             _ => "us-east-1".to_string(),
         };
+        if region_str == base_region {
+            return Ok(base_client.clone());
+        }
         let regional_config = build_sdk_config(profile, Some(&region_str)).await?;
         return Ok(Client::new(&regional_config));
     }
 
-    Ok(base_client)
+    Ok(base_client.clone())
+}
+
+pub async fn client_for_bucket(profile: &str, bucket_name: &str) -> Result<Client, String> {
+    let base_config = build_sdk_config(profile, None).await?;
+    let base_client = Client::new(&base_config);
+    client_for_bucket_with_base(profile, bucket_name, &base_config, &base_client).await
+}
+
+async fn fetch_bucket_cors_status(
+    profile: &str,
+    bucket_name: &str,
+    base_config: &SdkConfig,
+    base_client: &Client,
+) -> (Option<bool>, String) {
+    let client = match client_for_bucket_with_base(profile, bucket_name, base_config, base_client)
+        .await
+    {
+        Ok(c) => c,
+        Err(_) => return (None, String::new()),
+    };
+
+    match client.get_bucket_cors().bucket(bucket_name).send().await {
+        Ok(resp) => {
+            let rules = resp.cors_rules();
+            if rules.is_empty() {
+                (Some(false), String::new())
+            } else {
+                (Some(true), format_cors_rules_summary(rules))
+            }
+        }
+        Err(err) => {
+            if is_no_such_cors_error(err.code(), err.message()) {
+                (Some(false), String::new())
+            } else {
+                (None, String::new())
+            }
+        }
+    }
 }
 
 pub async fn list_buckets(profile: &str) -> Result<Vec<BucketDto>, String> {
-    let config = build_sdk_config(profile, None).await?;
+    let config = Arc::new(build_sdk_config(profile, None).await?);
     let client = Client::new(&config);
 
     let resp = client
@@ -130,11 +254,83 @@ pub async fn list_buckets(profile: &str) -> Result<Vec<BucketDto>, String> {
                 .creation_date()
                 .map(|d| d.to_string())
                 .unwrap_or_else(|| "-".to_string()),
+            cors_enabled: None,
+            cors_summary: String::new(),
         })
         .collect();
 
     buckets.sort_by(|a, b| a.name.cmp(&b.name));
+
+    let semaphore = Arc::new(Semaphore::new(8));
+    let mut join_set = JoinSet::new();
+    for (idx, bucket) in buckets.iter().enumerate() {
+        let permit_sem = Arc::clone(&semaphore);
+        let cfg = Arc::clone(&config);
+        let base_client = client.clone();
+        let prof = profile.to_string();
+        let name = bucket.name.clone();
+        join_set.spawn(async move {
+            let _permit = permit_sem.acquire_owned().await;
+            let (cors_enabled, cors_summary) =
+                fetch_bucket_cors_status(&prof, &name, &cfg, &base_client).await;
+            (idx, cors_enabled, cors_summary)
+        });
+    }
+
+    while let Some(res) = join_set.join_next().await {
+        if let Ok((idx, cors_enabled, cors_summary)) = res {
+            if let Some(slot) = buckets.get_mut(idx) {
+                slot.cors_enabled = cors_enabled;
+                slot.cors_summary = cors_summary;
+            }
+        }
+    }
+
     Ok(buckets)
+}
+
+pub async fn set_bucket_cors(
+    profile: &str,
+    bucket_name: &str,
+    enabled: bool,
+) -> Result<BucketCorsDto, String> {
+    let client = client_for_bucket(profile, bucket_name).await?;
+
+    if enabled {
+        let cors_cfg = build_default_browser_cors_configuration()?;
+        let summary = format_cors_rules_summary(cors_cfg.cors_rules());
+        client
+            .put_bucket_cors()
+            .bucket(bucket_name)
+            .cors_configuration(cors_cfg)
+            .send()
+            .await
+            .map_err(|e| format!("Failed to enable CORS on bucket \"{}\": {}", bucket_name, format_aws_err(&e)))?;
+
+        Ok(BucketCorsDto {
+            bucket_name: bucket_name.to_string(),
+            cors_enabled: true,
+            cors_summary: summary,
+            message: format!(
+                "Enabled browser read-only CORS (GET · * · ExposeHeaders: x-amz-bucket-region) on \"{}\".",
+                bucket_name
+            ),
+        })
+    } else {
+        client
+            .delete_bucket_cors()
+            .bucket(bucket_name)
+            .send()
+            .await
+            .map_err(|e| format!("Failed to disable CORS on bucket \"{}\": {}", bucket_name, format_aws_err(&e)))?;
+
+        Ok(BucketCorsDto {
+            bucket_name: bucket_name.to_string(),
+            cors_enabled: false,
+            cors_summary: String::new(),
+            message: format!("Disabled CORS on bucket \"{}\".", bucket_name),
+        })
+    }
 }
 
 pub async fn create_bucket(
@@ -328,4 +524,60 @@ pub async fn delete_object(profile: &str, bucket_name: &str, key: &str) -> Resul
         .await
         .map_err(|e| format!("Failed to delete object: {}", format_aws_err(&e)))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        build_default_browser_cors_configuration, format_cors_rules_summary, is_no_such_cors_error,
+    };
+    use aws_sdk_s3::types::CorsRule;
+
+    #[test]
+    fn builds_minimal_browser_readonly_cors_configuration() {
+        let cfg = build_default_browser_cors_configuration().expect("valid CORS config");
+        let rules = cfg.cors_rules();
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0].allowed_origins(), &["*".to_string()]);
+        assert_eq!(rules[0].allowed_methods(), &["GET".to_string()]);
+        assert_eq!(
+            rules[0].expose_headers(),
+            &["x-amz-bucket-region".to_string()]
+        );
+        assert_eq!(format_cors_rules_summary(rules), "GET · *");
+    }
+
+    #[test]
+    fn formats_multi_rule_and_multi_origin_cors_summary() {
+        let rule1 = CorsRule::builder()
+            .allowed_origins("https://app.example.com")
+            .allowed_origins("https://staging.example.com")
+            .allowed_methods("GET")
+            .allowed_methods("HEAD")
+            .build()
+            .unwrap();
+        let rule2 = CorsRule::builder()
+            .allowed_origins("*")
+            .allowed_methods("PUT")
+            .build()
+            .unwrap();
+        assert_eq!(
+            format_cors_rules_summary(&[rule1, rule2]),
+            "GET, HEAD · https://app.example.com (+1) (+1 rules)"
+        );
+        assert_eq!(format_cors_rules_summary(&[]), "");
+    }
+
+    #[test]
+    fn detects_no_such_cors_configuration_errors() {
+        assert!(is_no_such_cors_error(Some("NoSuchCORSConfiguration"), None));
+        assert!(is_no_such_cors_error(
+            None,
+            Some("The CORS configuration does not exist")
+        ));
+        assert!(!is_no_such_cors_error(
+            Some("AccessDenied"),
+            Some("Access Denied")
+        ));
+    }
 }

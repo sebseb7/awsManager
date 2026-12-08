@@ -20,12 +20,22 @@ const BucketObjectsScreen = ({
 }) => {
   const highlightedObject = objects[selectedObjectIndex];
   const locationPath = `s3://${selectedBucket?.name}/${bucketPrefix || ''}`;
+  const corsStatusText =
+    selectedBucket?.corsEnabled === true
+      ? `CORS: ON${selectedBucket.corsSummary ? ` (${selectedBucket.corsSummary})` : ''}`
+      : selectedBucket?.corsEnabled === false
+        ? 'CORS: OFF'
+        : 'CORS: ?';
 
   return (
     <Box flexDirection="column" marginBottom={1}>
       <Box marginBottom={1}>
         <Text color="green">
           ✓ Account: {selectedAccount.name} | {locationPath}
+        </Text>
+        <Text> </Text>
+        <Text color={selectedBucket?.corsEnabled === true ? 'green' : 'gray'}>
+          [{corsStatusText}]
         </Text>
       </Box>
 
@@ -77,14 +87,14 @@ const BucketObjectsScreen = ({
       {!objectFormMode && !showDeleteConfirm && objects.length > 0 && !loading && (
         <Box marginTop={1}>
           <Text dimColor>
-            Use ↑/↓ arrows, Enter to open folder, k for IAM keys, u to upload, g to download, d to delete, or Esc to go back
+            Use ↑/↓ arrows, Enter to open folder, c to toggle CORS, k for IAM keys, u to upload, g to download, d to delete, or Esc to go back
           </Text>
         </Box>
       )}
 
       {!objectFormMode && !showDeleteConfirm && objects.length === 0 && !loading && (
         <Box marginTop={1}>
-          <Text dimColor>Press u to upload a file, k for IAM keys, or Esc to go back</Text>
+          <Text dimColor>Press u to upload a file, c to toggle CORS, k for IAM keys, or Esc to go back</Text>
         </Box>
       )}
     </Box>

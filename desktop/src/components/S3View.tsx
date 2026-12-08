@@ -5,6 +5,7 @@ import {
   Download,
   File as FileIcon,
   Folder,
+  Globe,
   KeyRound,
   Plus,
   RefreshCw,
@@ -42,6 +43,8 @@ export const S3View: React.FC<Props> = ({ account, onError, onSuccess }) => {
   const [bucketRegion, setBucketRegion] = useState(account.region || 'us-east-1');
   const [iamAccess, setIamAccess] = useState('none');
   const [iamUserName, setIamUserName] = useState('');
+  const [enableCorsOnCreate, setEnableCorsOnCreate] = useState(false);
+  const [togglingCorsBucket, setTogglingCorsBucket] = useState<string | null>(null);
 
   const [createdResult, setCreatedResult] = useState<{
     bucketName: string;
@@ -107,6 +110,10 @@ export const S3View: React.FC<Props> = ({ account, onError, onSuccess }) => {
       const targetRegion = bucketRegion.trim() || account.region || 'us-east-1';
       const createdName = await api.createBucket(account.profile, bucketName, targetRegion);
 
+      if (enableCorsOnCreate) {
+        await api.setBucketCors(account.profile, createdName, true);
+      }
+
       let users: CreatedIamUser[] = [];
       let isScoped = false;
 
@@ -135,6 +142,7 @@ export const S3View: React.FC<Props> = ({ account, onError, onSuccess }) => {
       setBucketName('');
       setIamAccess('none');
       setIamUserName('');
+      setEnableCorsOnCreate(false);
       setCreatedResult({
         bucketName: createdName,
         region: targetRegion,
@@ -161,6 +169,30 @@ export const S3View: React.FC<Props> = ({ account, onError, onSuccess }) => {
       onError(String(err));
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleToggleCors = async (bucket: S3Bucket) => {
+    const nextEnabled = bucket.corsEnabled !== true;
+    setTogglingCorsBucket(bucket.name);
+    try {
+      const result = await api.setBucketCors(account.profile, bucket.name, nextEnabled);
+      setBuckets((prev) =>
+        prev.map((b) =>
+          b.name === bucket.name
+            ? {
+                ...b,
+                corsEnabled: result.corsEnabled,
+                corsSummary: result.corsSummary,
+              }
+            : b
+        )
+      );
+      onSuccess(result.message);
+    } catch (err) {
+      onError(String(err));
+    } finally {
+      setTogglingCorsBucket(null);
     }
   };
 
@@ -250,46 +282,92 @@ export const S3View: React.FC<Props> = ({ account, onError, onSuccess }) => {
                 <thead>
                   <tr>
                     <th>Bucket Name</th>
+                    <th style={{ width: 220 }}>Browser CORS</th>
                     <th>Created</th>
                     <th style={{ width: 145 }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredBuckets.map((b) => (
-                    <tr
-                      key={b.name}
-                      className="clickable-row"
-                      onClick={() => handleOpenBucket(b.name)}
-                    >
-                      <td style={{ fontWeight: 600 }}>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                          <Database size={14} color="var(--accent)" />
-                          {b.name}
-                        </span>
-                      </td>
-                      <td className="mono" style={{ color: 'var(--text-muted)' }}>
-                        {formatDate(b.creationDate)}
-                      </td>
-                      <td onClick={(e) => e.stopPropagation()}>
-                        <div style={{ display: 'flex', gap: 6 }}>
-                          <button
-                            className="btn btn-sm"
-                            title="Manage IAM Keys"
-                            onClick={() => setKeysBucketTarget(b.name)}
-                          >
-                            <KeyRound size={13} /> Keys
-                          </button>
-                          <button
-                            className="btn btn-danger btn-sm"
-                            title="Delete Bucket"
-                            onClick={() => setDeleteBucketTarget(b.name)}
-                          >
-                            <Trash2 size={13} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                  {filteredBuckets.map((b) => {
+                    const isToggling = togglingCorsBucket === b.name;
+                    const corsOn = b.corsEnabled === true;
+                    const corsUnknown = b.corsEnabled === null || b.corsEnabled === undefined;
+                    return (
+                      <tr
+                        key={b.name}
+                        className="clickable-row"
+                        onClick={() => handleOpenBucket(b.name)}
+                      >
+                        <td style={{ fontWeight: 600 }}>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                            <Database size={14} color="var(--accent)" />
+                            {b.name}
+                          </span>
+                        </td>
+                        <td onClick={(e) => e.stopPropagation()}>
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                            <button
+                              type="button"
+                              className={`badge ${corsOn ? 'badge-green' : corsUnknown ? 'badge-type' : ''}`}
+                              style={{
+                                border: 'none',
+                                cursor: isToggling ? 'wait' : 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 5,
+                              }}
+                              aria-label={`Toggle CORS for ${b.name}`}
+                              title={
+                                corsOn
+                                  ? `CORS enabled (${b.corsSummary || 'configured'}). Click to disable CORS.`
+                                  : 'Click to enable browser read-only CORS (GET, AllowedOrigins: *, ExposeHeaders: x-amz-bucket-region).'
+                              }
+                              disabled={loading || isToggling}
+                              onClick={() => handleToggleCors(b)}
+                            >
+                              <Globe size={11} />
+                              {isToggling
+                                ? 'Updating...'
+                                : corsOn
+                                  ? 'CORS On'
+                                  : corsUnknown
+                                    ? 'CORS ?'
+                                    : 'CORS Off'}
+                            </button>
+                            {corsOn && b.corsSummary && (
+                              <span
+                                className="mono"
+                                style={{ fontSize: 11.5, color: 'var(--text-muted)' }}
+                              >
+                                {b.corsSummary}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="mono" style={{ color: 'var(--text-muted)' }}>
+                          {formatDate(b.creationDate)}
+                        </td>
+                        <td onClick={(e) => e.stopPropagation()}>
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            <button
+                              className="btn btn-sm"
+                              title="Manage IAM Keys"
+                              onClick={() => setKeysBucketTarget(b.name)}
+                            >
+                              <KeyRound size={13} /> Keys
+                            </button>
+                            <button
+                              className="btn btn-danger btn-sm"
+                              title="Delete Bucket"
+                              onClick={() => setDeleteBucketTarget(b.name)}
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -346,6 +424,19 @@ export const S3View: React.FC<Props> = ({ account, onError, onSuccess }) => {
                     />
                   </div>
                 )}
+                <div className="field">
+                  <label className="perm-check" style={{ color: 'var(--text)' }}>
+                    <input
+                      type="checkbox"
+                      checked={enableCorsOnCreate}
+                      onChange={(e) => setEnableCorsOnCreate(e.target.checked)}
+                    />
+                    <span>
+                      Enable Browser Read-Only CORS (
+                      <code className="mono">GET · * · ExposeHeaders: x-amz-bucket-region</code>)
+                    </span>
+                  </label>
+                </div>
               </div>
               <div className="modal-footer">
                 <button type="button" className="btn" onClick={() => setShowCreate(false)}>
@@ -406,6 +497,15 @@ export const S3View: React.FC<Props> = ({ account, onError, onSuccess }) => {
     );
   }
 
+  const selectedBucketObj = buckets.find((b) => b.name === selectedBucket) || {
+    name: selectedBucket,
+    creationDate: '',
+    corsEnabled: null,
+    corsSummary: '',
+  };
+  const selectedCorsOn = selectedBucketObj.corsEnabled === true;
+  const isTogglingSelectedCors = togglingCorsBucket === selectedBucket;
+
   return (
     <div>
       <div className="toolbar">
@@ -434,6 +534,28 @@ export const S3View: React.FC<Props> = ({ account, onError, onSuccess }) => {
           </div>
         </div>
         <div className="toolbar-group">
+          <button
+            className="btn"
+            style={
+              selectedCorsOn
+                ? {
+                    borderColor: 'rgba(52, 211, 153, 0.45)',
+                    color: 'var(--green)',
+                    background: 'rgba(52, 211, 153, 0.1)',
+                  }
+                : undefined
+            }
+            title={
+              selectedCorsOn
+                ? `CORS enabled (${selectedBucketObj.corsSummary || 'configured'}). Click to disable CORS.`
+                : 'Click to enable browser read-only CORS (GET, AllowedOrigins: *, ExposeHeaders: x-amz-bucket-region).'
+            }
+            onClick={() => handleToggleCors(selectedBucketObj)}
+            disabled={loading || isTogglingSelectedCors}
+          >
+            <Globe size={14} />{' '}
+            {isTogglingSelectedCors ? 'CORS...' : selectedCorsOn ? 'CORS: On' : 'CORS: Off'}
+          </button>
           <button
             className="btn"
             onClick={() => setKeysBucketTarget(selectedBucket)}

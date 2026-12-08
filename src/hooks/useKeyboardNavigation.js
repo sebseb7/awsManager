@@ -24,6 +24,7 @@ export const useKeyboardNavigation = (navigationState, navigationActions) => {
     handleSelectItem,
     handleDownloadItem,
     handleManageKeys,
+    handleToggleBucketCors,
     handleRecreateKey,
     handlePublishSesDkim,
     handlePublishSesMx,
@@ -92,6 +93,16 @@ export const useKeyboardNavigation = (navigationState, navigationActions) => {
       !showAddRecord
     ) {
       handleManageKeys?.();
+      return;
+    }
+
+    // Handle 'c' to toggle browser CORS for selected/current S3 bucket
+    if (
+      input === 'c' &&
+      ((screen === 's3-buckets' && records.length > 0) || screen === 's3-objects') &&
+      !showAddRecord
+    ) {
+      handleToggleBucketCors?.();
       return;
     }
 

@@ -105,6 +105,15 @@ export interface ElasticIp {
 export interface S3Bucket {
   name: string;
   creationDate: string;
+  corsEnabled?: boolean | null;
+  corsSummary?: string;
+}
+
+export interface BucketCorsResult {
+  bucketName: string;
+  corsEnabled: boolean;
+  corsSummary: string;
+  message: string;
 }
 
 export interface S3Object {

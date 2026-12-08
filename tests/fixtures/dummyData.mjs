@@ -229,21 +229,29 @@ export const DUMMY_BUCKETS = [
     name: 'acme-backups-prod',
     creationDate: '2025-08-14T10:22:00Z',
     formattedDate: '2025-08-14 10:22',
+    corsEnabled: true,
+    corsSummary: 'GET · *',
   },
   {
     name: 'acme-media-assets',
     creationDate: '2025-11-03T16:45:00Z',
     formattedDate: '2025-11-03 16:45',
+    corsEnabled: true,
+    corsSummary: 'GET · *',
   },
   {
     name: 'acme-mobile-uploads',
     creationDate: '2026-02-19T08:15:00Z',
     formattedDate: '2026-02-19 08:15',
+    corsEnabled: false,
+    corsSummary: '',
   },
   {
     name: 'acme-inbound-mail',
     creationDate: '2026-03-10T11:00:00Z',
     formattedDate: '2026-03-10 11:00',
+    corsEnabled: false,
+    corsSummary: '',
   },
 ];
 

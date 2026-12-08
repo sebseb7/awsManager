@@ -41,6 +41,7 @@ import {
   getParentPrefix,
   validateBucketName,
   getBucketRegion,
+  setBucketCors,
 } from './services/s3Service.js';
 import {
   createBucketIamUsers,
@@ -158,6 +159,7 @@ const CLI = () => {
     region: 'us-east-1',
     iamAccess: 'none',
     iamUserName: '',
+    enableCors: false,
   });
   const [createdIamResult, setCreatedIamResult] = useState(null);
   const [bucketPrefix, setBucketPrefix] = useState('');
@@ -968,6 +970,10 @@ const CLI = () => {
         region: targetRegion,
       });
 
+      if (bucketFormData.enableCors) {
+        await setBucketCors(selectedAccount, createdName, true);
+      }
+
       const createdUsers =
         iamAccess !== 'none'
           ? await createBucketIamUsers(
@@ -984,6 +990,7 @@ const CLI = () => {
         region: selectedAccount.region || 'us-east-1',
         iamAccess: 'none',
         iamUserName: '',
+        enableCors: false,
       });
 
       if (createdUsers.length > 0) {
@@ -1040,6 +1047,44 @@ const CLI = () => {
     } catch (err) {
       setError(err.message);
       setShowDeleteConfirm(false);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const toggleBucketCors = async () => {
+    if (!selectedAccount) return;
+    const targetBucket =
+      screen === 's3-objects' ? selectedBucket : buckets[selectedBucketIndex];
+    if (!targetBucket) return;
+    const nextEnabled = targetBucket.corsEnabled !== true;
+    setLoading(true);
+    setError(null);
+    try {
+      const result = await setBucketCors(selectedAccount, targetBucket.name, nextEnabled);
+      setBuckets((prev) =>
+        prev.map((b) =>
+          b.name === targetBucket.name
+            ? {
+                ...b,
+                corsEnabled: result.corsEnabled,
+                corsSummary: result.corsSummary,
+              }
+            : b
+        )
+      );
+      setSelectedBucket((prev) =>
+        prev && prev.name === targetBucket.name
+          ? {
+              ...prev,
+              corsEnabled: result.corsEnabled,
+              corsSummary: result.corsSummary,
+            }
+          : prev
+      );
+      setStatusMessage(result.message);
+    } catch (err) {
+      setError(err.message);
     } finally {
       setLoading(false);
     }
@@ -1833,6 +1878,7 @@ const CLI = () => {
           region: selectedAccount?.region || 'us-east-1',
           iamAccess: 'none',
           iamUserName: '',
+          enableCors: false,
         });
         setShowAddBucket(true);
       } else if (screen === 's3-objects') {
@@ -1913,6 +1959,11 @@ const CLI = () => {
         setStatusMessage(null);
         setError(null);
         setScreen('s3-keys');
+      }
+    },
+    handleToggleBucketCors: () => {
+      if (screen === 's3-buckets' || screen === 's3-objects') {
+        toggleBucketCors();
       }
     },
     handleRecreateKey: () => {

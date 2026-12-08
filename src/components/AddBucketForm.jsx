@@ -7,10 +7,11 @@ const AddBucketForm = ({ bucketData, setBucketData, onSubmit, onCancel }) => {
   const [focusedField, setFocusedField] = useState('name');
 
   const iamAccess = bucketData.iamAccess || 'none';
+  const enableCors = Boolean(bucketData.enableCors);
   const showUserNameField = iamAccess !== 'none';
   const fieldOrder = showUserNameField
-    ? ['name', 'region', 'iamAccess', 'iamUserName']
-    : ['name', 'region', 'iamAccess'];
+    ? ['name', 'region', 'iamAccess', 'iamUserName', 'enableCors']
+    : ['name', 'region', 'iamAccess', 'enableCors'];
 
   const getValue = (fieldName) => bucketData[fieldName] || '';
 
@@ -66,11 +67,18 @@ const AddBucketForm = ({ bucketData, setBucketData, onSubmit, onCancel }) => {
         return;
       }
       if (key.return) {
-        if (showUserNameField) {
-          setFocusedField('iamUserName');
-        } else {
-          onSubmit();
-        }
+        nextField();
+        return;
+      }
+    }
+
+    if (focusedField === 'enableCors') {
+      if (key.leftArrow || key.rightArrow || input === ' ') {
+        setValue('enableCors', !enableCors);
+        return;
+      }
+      if (key.return) {
+        onSubmit();
         return;
       }
     }
@@ -149,14 +157,30 @@ const AddBucketForm = ({ bucketData, setBucketData, onSubmit, onCancel }) => {
             focus={focusedField === 'iamUserName'}
             showCursor
             onChange={(val) => setValue('iamUserName', val)}
-            onSubmit={onSubmit}
+            onSubmit={nextField}
           />
         </Box>
       )}
 
+      <Box>
+        <Box flexShrink={0}>
+          <Text color={focusedField === 'enableCors' ? 'cyan' : undefined}>
+            Browser CORS:{' '}
+          </Text>
+        </Box>
+        <Text
+          color={focusedField === 'enableCors' ? 'green' : enableCors ? 'green' : undefined}
+          bold={focusedField === 'enableCors'}
+        >
+          {focusedField === 'enableCors' ? '◀ ' : '  '}
+          {enableCors ? 'On (GET · * · ExposeHeaders: x-amz-bucket-region)' : 'Off'}
+          {focusedField === 'enableCors' ? ' ▶' : ''}
+        </Text>
+      </Box>
+
       <Box marginTop={1}>
         <Text dimColor>
-          Type to edit, ←/→ or Space on IAM User to choose role, Enter to advance/create, ↑/↓ or Tab to cycle, Esc to cancel
+          Type to edit, ←/→ or Space on IAM User / CORS to toggle, Enter to advance/create, ↑/↓ or Tab to cycle, Esc to cancel
         </Text>
       </Box>
     </Box>

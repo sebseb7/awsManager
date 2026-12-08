@@ -3,9 +3,9 @@
 [![CI Build](https://github.com/sebseb7/awsManager/actions/workflows/ci.yml/badge.svg)](https://github.com/sebseb7/awsManager/actions/workflows/ci.yml)
 [![Release Desktop App](https://github.com/sebseb7/awsManager/actions/workflows/release.yml/badge.svg)](https://github.com/sebseb7/awsManager/actions/workflows/release.yml)
 
-**Download Desktop App (v2.7.1):**
-- **macOS (Apple Silicon `.dmg`):** [AWS Manager_2.7.1_aarch64.dmg](https://github.com/sebseb7/awsManager/releases/download/v2.7.1/AWS.Manager_2.7.1_aarch64.dmg)
-- **Windows (x64 `.exe`):** [AWS Manager_2.7.1_x64-setup.exe](https://github.com/sebseb7/awsManager/releases/download/v2.7.1/AWS.Manager_2.7.1_x64-setup.exe)
+**Download Desktop App (v2.8.0):**
+- **macOS (Apple Silicon `.dmg`):** [AWS Manager_2.8.0_aarch64.dmg](https://github.com/sebseb7/awsManager/releases/download/v2.8.0/AWS.Manager_2.8.0_aarch64.dmg)
+- **Windows (x64 `.exe`):** [AWS Manager_2.8.0_x64-setup.exe](https://github.com/sebseb7/awsManager/releases/download/v2.8.0/AWS.Manager_2.8.0_x64-setup.exe)
 
 A terminal-based and native desktop UI tool for managing AWS Route53, EC2 Instances & Elastic IPs (with Reboot Lock protection), EC2 Security Groups, S3 Buckets (with scoped IAM key management), Amazon SES Identities (domains & email addresses), and AWS credential profiles across multiple accounts.
 
@@ -65,7 +65,7 @@ gh attestation verify <downloaded-file> \
   --signer-workflow sebseb7/awsManager/.github/workflows/release.yml
 ```
 
-Add `--source-ref refs/tags/v2.7.1` to also pin verification to a specific release tag.
+Add `--source-ref refs/tags/v2.8.0` to also pin verification to a specific release tag.
 
 ### Terminal UI (CLI)
 
@@ -81,7 +81,7 @@ npm i . && npm run build && npm run start
   - **Reboot, Start/Stop & Reboot Lock**: Reboot, start, or stop instances with persistent **Reboot Lock** protection (stored as the `RebootLock=true` EC2 tag so locked production instances cannot be accidentally rebooted or stopped across Desktop or TUI)
   - **Elastic IPs (EIPs) & Reverse DNS (PTR)**: List all allocated VPC Elastic IPs with Name tag, Allocation ID, status (`ASSOCIATED` vs `UNASSOCIATED`/idle), attached EC2 instance name & ID (or ENI), private IP, association ID, Reverse DNS (`PTR`) record, and network border group/pool; allocate new Elastic IPs, associate/reassociate them with instances, update or clear Reverse DNS (`PTR`) records, disassociate, or release idle addresses (automatically clearing Reverse DNS first so AWS does not block `ReleaseAddress`)
 - **EC2 Security Groups** — View, add, and delete inbound rules for security groups
-- **S3 Buckets** — List, create (with optional scoped Put-Only and/or Read-Only IAM user creation — never delete — plus a scannable QR code of bucket & credentials), and delete S3 buckets; manage per-bucket IAM keys (revoke/recreate read & write keys, multiple read keys allowed, max 1 write key per bucket); and browse prefixes/folders to upload, download, or delete objects
+- **S3 Buckets** — List, create (with optional scoped Put-Only and/or Read-Only IAM user creation — never delete — optional browser read-only CORS setup, plus a scannable QR code of bucket & credentials), and delete S3 buckets; toggle browser read-only **CORS** (`GET`, `AllowedOrigins: ["*"]`, `ExposeHeaders: ["x-amz-bucket-region"]`) per bucket from the bucket list or object browser; manage per-bucket IAM keys (revoke/recreate read & write keys, multiple read keys allowed, max 1 write key per bucket); and browse prefixes/folders to upload, download, or delete objects
 - **Amazon SES Identities & SMTP** — List, filter, add, and delete domain and email address identities with verification, DKIM, DMARC, inbound MX, and sending status:
   - Auto-detects matching Route53 hosted zones across all configured AWS accounts and publishes Easy DKIM `CNAME` and DMARC `TXT` (`_dmarc.<domain>`) records automatically or on demand
   - Offers optional region-aware SES inbound `MX` (`10 inbound-smtp.<region>.amazonaws.com`) publishing for domains (with overwrite warning if an existing MX record is present)
@@ -114,9 +114,9 @@ Resource Selection
   │
   ├── S3 Buckets
   │     ├── Select account
-  │     ├── View/create/delete buckets (a to create, k for IAM keys, d to delete, Enter to browse)
+  │     ├── View/create/delete buckets (a to create, c to toggle CORS, k for IAM keys, d to delete, Enter to browse)
   │     ├── Manage per-bucket IAM keys (w write key, n/a read key, r recreate, d revoke)
-  │     └── Browse/manage bucket objects (Enter to open folder, u to upload, g to download, k for IAM keys, d to delete)
+  │     └── Browse/manage bucket objects (Enter to open folder, c to toggle CORS, u to upload, g to download, k for IAM keys, d to delete)
   │
   ├── Amazon SES Identities
   │     ├── Select account
@@ -138,7 +138,7 @@ Resource Selection
 | `a` | Add A record | Associate EIP with instance | Add inbound rule | Create bucket | Add domain or email | Add S3 receipt rule | Add sender key | Add AWS account |
 | `A` | Add AAAA record | — | — | — | — | — | — | — |
 | `b` | — | — | — | — | — | Apply `AllowSESPuts` S3 policy | — | — |
-| `c` | Add CNAME record | — | — | — | — | Create rule set | — | — |
+| `c` | Add CNAME record | — | — | Toggle bucket CORS | — | Create rule set | — | — |
 | `C` | Add CAA record | — | — | — | — | — | — | — |
 | `e` | — | — | — | — | Open Email Receiving | Edit selected rule | — | Edit selected account |
 | `g` | — | — | — | Download file (objects) | — | — | — | — |
@@ -165,7 +165,7 @@ Resource Selection
 
 ## Minimum IAM Permissions (Least Privilege)
 
-Create a dedicated IAM user for this tool instead of using root or `AdministratorAccess` credentials. The optimized policy below fits under AWS's **2,048-character** inline user policy limit (~1,390 non-whitespace characters; ~2,026 total characters) — omit any actions or statements for services you do not use (or customize interactively in the Desktop App's **AWS Accounts** view):
+Create a dedicated IAM user for this tool instead of using root or `AdministratorAccess` credentials. The optimized policy below fits under AWS's **2,048-character** inline user policy limit (~1,365 non-whitespace characters; ~1,986 total characters) — omit any actions or statements for services you do not use (or customize interactively in the Desktop App's **AWS Accounts** view):
 
 ```json
 {
@@ -221,7 +221,8 @@ Create a dedicated IAM user for this tool instead of using root or `Administrato
         "s3:GetObject",
         "s3:PutObject",
         "s3:DeleteObject",
-        "s3:*BucketPolicy"
+        "s3:*BucketPolicy",
+        "s3:*BucketCORS"
       ],
       "Resource": [
         "arn:aws:s3:::*",
@@ -237,9 +238,7 @@ Create a dedicated IAM user for this tool instead of using root or `Administrato
         "iam:CreateUser",
         "iam:DeleteUser",
         "iam:TagUser",
-        "iam:PutUserPolicy",
-        "iam:ListUserPolicies",
-        "iam:DeleteUserPolicy",
+        "iam:*UserPolic*",
         "iam:*AccessKey*"
       ],
       "Resource": [
