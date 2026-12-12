@@ -7,13 +7,18 @@ import type {
   AwsProfile,
   BucketCorsResult,
   BucketIamUser,
+  CreateIotChannelResult,
   CreatedIamUser,
+  CreatedIotDeviceKey,
   CreatedSesSenderKey,
   DnsRecord,
   Ec2Instance,
   ElasticIp,
   HostedZone,
   InboundRule,
+  IotDeviceKeyUser,
+  IotWebhookChannel,
+  IotWebhookOverview,
   S3Bucket,
   S3Object,
   SecurityGroup,
@@ -23,6 +28,8 @@ import type {
   SesReceiptRuleSetSummary,
   SesSenderKeyUser,
   SmtpTestSendInput,
+  WebhookTestInput,
+  WebhookTestResult,
 } from './types';
 
 export const api = {
@@ -213,6 +220,48 @@ export const api = {
     invoke<string>('reorder_ses_receipt_rule_set', { profile, ruleSetName, ruleNames }),
   ensureSesS3BucketPolicy: (profile: string, bucketName: string) =>
     invoke<string>('ensure_ses_s3_bucket_policy', { profile, bucketName }),
+
+  // AWS IoT Core + API Gateway Zero-Lambda Webhooks
+  getIotWebhookOverview: (profile: string) =>
+    invoke<IotWebhookOverview>('get_iot_webhook_overview', { profile }),
+  createIotWebhookChannel: (
+    profile: string,
+    channelId: string,
+    createInitialKey: boolean,
+    customUserName: string
+  ) =>
+    invoke<CreateIotChannelResult>('create_iot_webhook_channel', {
+      profile,
+      channelId,
+      createInitialKey,
+      customUserName,
+    }),
+  rotateIotWebhookSecret: (profile: string, channelId: string) =>
+    invoke<IotWebhookChannel>('rotate_iot_webhook_secret', { profile, channelId }),
+  deleteIotWebhookChannel: (profile: string, channelId: string) =>
+    invoke<void>('delete_iot_webhook_channel', { profile, channelId }),
+  updateIotStageThrottling: (profile: string, rateLimit: number, burstLimit: number) =>
+    invoke<void>('update_iot_stage_throttling', { profile, rateLimit, burstLimit }),
+  listIotDeviceKeys: (profile: string, channelId: string) =>
+    invoke<IotDeviceKeyUser[]>('list_iot_device_keys', { profile, channelId }),
+  createIotDeviceKey: (profile: string, channelId: string, customUserName: string) =>
+    invoke<CreatedIotDeviceKey>('create_iot_device_key', {
+      profile,
+      channelId,
+      customUserName,
+    }),
+  recreateIotDeviceKey: (profile: string, channelId: string, userName: string) =>
+    invoke<CreatedIotDeviceKey>('recreate_iot_device_key', {
+      profile,
+      channelId,
+      userName,
+    }),
+  revokeIotDeviceKey: (profile: string, userName: string) =>
+    invoke<void>('revoke_iot_device_key', { profile, userName }),
+  sendTestIotWebhook: (input: WebhookTestInput) =>
+    invoke<WebhookTestResult>('send_test_iot_webhook', { input }),
+  decommissionIotSecurityWarning: (profile: string, kind: string, resourceId: string) =>
+    invoke<string>('decommission_iot_security_warning', { profile, kind, resourceId }),
 
   // Native file dialogs
   pickUploadFile: async (): Promise<string | null> => {

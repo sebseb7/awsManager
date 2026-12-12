@@ -252,4 +252,92 @@ export interface SesReceiptRuleInput {
   ensureBucketPolicy?: boolean;
 }
 
-export type NavSection = 'route53' | 'ec2-instances' | 'ec2' | 's3' | 'ses' | 'accounts';
+export interface IotSecurityWarning {
+  id: string;
+  kind: 'wildcard-iot-policy' | 'unvalidated-legacy-api' | string;
+  resourceName: string;
+  resourceId: string;
+  severity: 'high' | 'medium' | string;
+  detail: string;
+}
+
+export interface IotWebhookChannel {
+  channelId: string;
+  channelResourceId: string;
+  secretResourceId: string;
+  hookSecret: string;
+  webhookUrl: string;
+  iotEndpoint: string;
+  iotTopic: string;
+  clientPrefix: string;
+  region: string;
+  keyCount: number;
+}
+
+export interface IotWebhookOverview {
+  region: string;
+  accountId: string;
+  iotEndpoint: string;
+  relayApiId: string | null;
+  relayApiName: string;
+  stageName: string;
+  stageRateLimit: number;
+  stageBurstLimit: number;
+  executionRoleArn: string | null;
+  channels: IotWebhookChannel[];
+  securityWarnings: IotSecurityWarning[];
+}
+
+export interface IotDeviceKeyUser {
+  channelId: string;
+  userName: string;
+  region: string;
+  iotEndpoint: string;
+  iotTopic: string;
+  clientPrefix: string;
+  webhookUrl: string;
+  policyName: string;
+  createdAt: string;
+  lastUsedAt?: string;
+  accessKeys: IamAccessKeyMeta[];
+}
+
+export interface CreatedIotDeviceKey {
+  channelId: string;
+  userName: string;
+  region: string;
+  webhookUrl: string;
+  iotEndpoint: string;
+  iotTopic: string;
+  clientPrefix: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+}
+
+export interface CreateIotChannelResult {
+  channel: IotWebhookChannel;
+  deviceKey: CreatedIotDeviceKey | null;
+}
+
+export interface WebhookTestInput {
+  webhookUrl: string;
+  merchantCode?: string;
+  clientTransactionId?: string;
+}
+
+export interface WebhookTestResult {
+  ok: boolean;
+  statusCode: number;
+  latencyMs: number;
+  clientTransactionId: string;
+  responseBody: string;
+}
+
+export type NavSection =
+  | 'route53'
+  | 'ec2-instances'
+  | 'ec2'
+  | 's3'
+  | 'ses'
+  | 'iot-webhooks'
+  | 'accounts';

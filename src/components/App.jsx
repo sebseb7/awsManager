@@ -15,6 +15,8 @@ import SesScreen from './screens/SesScreen.jsx';
 import SesReceivingScreen from './screens/SesReceivingScreen.jsx';
 import SesSenderKeysScreen from './screens/SesSenderKeysScreen.jsx';
 import Ec2InstancesScreen from './screens/Ec2InstancesScreen.jsx';
+import IotWebhooksScreen from './screens/IotWebhooksScreen.jsx';
+import IotDeviceKeysScreen from './screens/IotDeviceKeysScreen.jsx';
 
 const getTitle = (selectedResource) => {
   if (!selectedResource) return 'AWS Manager';
@@ -22,6 +24,7 @@ const getTitle = (selectedResource) => {
   if (selectedResource.id === 'ec2') return 'EC2 Security Group Inbound Rules Manager';
   if (selectedResource.id === 's3') return 'S3 Bucket Manager';
   if (selectedResource.id === 'ses') return 'Amazon SES Identity Manager (Domains & Email Addresses)';
+  if (selectedResource.id === 'iot-webhooks') return 'IoT Webhooks Manager (API Gateway -> AWS IoT Core WSS)';
   if (selectedResource.id === 'accounts') return 'AWS Account Manager';
   return 'Route53 DNS Record Manager';
 };
@@ -171,6 +174,26 @@ const App = (props) => {
     setEipPtrInput,
     submitEditEipPtr,
     ec2ConfirmAction,
+    iotOverview,
+    selectedIotChannelIndex,
+    showAddIotChannel,
+    iotChannelInput,
+    setIotChannelInput,
+    submitAddIotChannel,
+    cancelAddIotChannel,
+    iotConfirmAction,
+    selectedIotChannel,
+    iotDeviceKeys,
+    selectedIotKeyIndex,
+    showAddIotKey,
+    iotKeyUserName,
+    setIotKeyUserName,
+    submitAddIotKey,
+    cancelAddIotKey,
+    iotKeyConfirmAction,
+    createdIotKeyResult,
+    dismissCreatedIotKeyResult,
+    sendLiveTestWebhook,
   } = props;
 
   const renderScreen = () => {
@@ -478,6 +501,47 @@ const App = (props) => {
             setEipPtrInput={setEipPtrInput}
             submitEditEipPtr={submitEditEipPtr}
             ec2ConfirmAction={ec2ConfirmAction}
+            statusMessage={statusMessage}
+          />
+        );
+
+      case 'iot-webhooks':
+        return (
+          <IotWebhooksScreen
+            selectedAccount={selectedAccount}
+            iotOverview={iotOverview}
+            loading={loading}
+            selectedIotChannelIndex={selectedIotChannelIndex}
+            showAddIotChannel={showAddIotChannel}
+            iotChannelInput={iotChannelInput}
+            setIotChannelInput={setIotChannelInput}
+            submitAddIotChannel={submitAddIotChannel}
+            cancelAddIotChannel={cancelAddIotChannel}
+            iotConfirmAction={iotConfirmAction}
+            createdIotKeyResult={createdIotKeyResult}
+            dismissCreatedIotKeyResult={dismissCreatedIotKeyResult}
+            sendLiveTestWebhook={sendLiveTestWebhook}
+            statusMessage={statusMessage}
+          />
+        );
+
+      case 'iot-keys':
+        return (
+          <IotDeviceKeysScreen
+            selectedAccount={selectedAccount}
+            selectedIotChannel={selectedIotChannel}
+            iotDeviceKeys={iotDeviceKeys}
+            loading={loading}
+            selectedIotKeyIndex={selectedIotKeyIndex}
+            showAddIotKey={showAddIotKey}
+            iotKeyUserName={iotKeyUserName}
+            setIotKeyUserName={setIotKeyUserName}
+            submitAddIotKey={submitAddIotKey}
+            cancelAddIotKey={cancelAddIotKey}
+            iotKeyConfirmAction={iotKeyConfirmAction}
+            createdIotKeyResult={createdIotKeyResult}
+            dismissCreatedIotKeyResult={dismissCreatedIotKeyResult}
+            sendLiveTestWebhook={sendLiveTestWebhook}
             statusMessage={statusMessage}
           />
         );

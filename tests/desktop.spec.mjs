@@ -16,6 +16,8 @@ import {
   DUMMY_SES_SENDER_KEYS,
   DUMMY_SES_RULE_SETS,
   DUMMY_SES_RECEIPT_RULES,
+  DUMMY_IOT_WEBHOOK_OVERVIEW,
+  DUMMY_IOT_DEVICE_KEYS,
 } from './fixtures/dummyData.mjs';
 
 mkdirSync('docs', { recursive: true });
@@ -38,6 +40,8 @@ test.beforeEach(async ({ page }) => {
       sesSenderKeys,
       sesRuleSets,
       sesReceiptRules,
+      iotOverview,
+      iotDeviceKeys,
     }) => {
       let currentProfiles = structuredClone(profiles);
       let currentRecords = structuredClone(records);
@@ -52,6 +56,8 @@ test.beforeEach(async ({ page }) => {
       };
       let currentInstances = structuredClone(ec2Instances);
       let currentEips = structuredClone(elasticIps);
+      let currentIotOverview = structuredClone(iotOverview);
+      let currentIotKeys = structuredClone(iotDeviceKeys);
       let vaultPin = '482910';
       let hasPin = true;
       let unlocked = false;
@@ -566,6 +572,164 @@ test.beforeEach(async ({ page }) => {
             case 'ensure_ses_s3_bucket_policy': {
               return `Applied AllowSESPuts bucket policy to S3 bucket "${args.bucketName}".`;
             }
+            case 'get_iot_webhook_overview': {
+              return structuredClone(currentIotOverview);
+            }
+            case 'create_iot_webhook_channel': {
+              const chId = String(args.channelId || '').trim().toLowerCase();
+              const secret = 'wh_99887766554433221100aabbccddeeff0011223344556677';
+              const webhookUrl = `https://${currentIotOverview.relayApiId}.execute-api.${currentIotOverview.region}.amazonaws.com/v1/hooks/${chId}/${secret}`;
+              const channel = {
+                channelId: chId,
+                channelResourceId: `res_${chId}`,
+                secretResourceId: `sec_${chId}`,
+                hookSecret: secret,
+                webhookUrl,
+                iotEndpoint: currentIotOverview.iotEndpoint,
+                iotTopic: `pos420/webhooks/${chId}`,
+                clientPrefix: `pos-${chId}`,
+                region: currentIotOverview.region,
+                keyCount: args.createInitialKey ? 1 : 0,
+              };
+              currentIotOverview.channels.push(channel);
+              let deviceKey = null;
+              if (args.createInitialKey) {
+                const userName = args.customUserName?.trim() || `iot-${chId}`;
+                deviceKey = {
+                  channelId: chId,
+                  userName,
+                  region: currentIotOverview.region,
+                  webhookUrl,
+                  iotEndpoint: currentIotOverview.iotEndpoint,
+                  iotTopic: channel.iotTopic,
+                  clientPrefix: channel.clientPrefix,
+                  accessKeyId: 'AKIAIOTCREATED00001',
+                  secretAccessKey: 'iotCreatedSecretAccessKeyExample00000001',
+                };
+                currentIotKeys.push({
+                  channelId: chId,
+                  userName,
+                  region: currentIotOverview.region,
+                  iotEndpoint: currentIotOverview.iotEndpoint,
+                  iotTopic: channel.iotTopic,
+                  clientPrefix: channel.clientPrefix,
+                  webhookUrl,
+                  policyName: 'Pos420IotWebhookSubscribe',
+                  createdAt: '2026-12-12 08:30',
+                  lastUsedAt: 'Never',
+                  accessKeys: [
+                    {
+                      accessKeyId: 'AKIAIOTCREATED00001',
+                      status: 'Active',
+                      createDate: '2026-12-12 08:30',
+                      lastUsedDate: 'Never',
+                    },
+                  ],
+                });
+              }
+              return { channel, deviceKey };
+            }
+            case 'rotate_iot_webhook_secret': {
+              const chId = args.channelId;
+              const secret = 'wh_rotated11223344556677889900aabbccddeeff0011223344';
+              let updated = null;
+              currentIotOverview.channels = currentIotOverview.channels.map((c) => {
+                if (c.channelId !== chId) return c;
+                updated = {
+                  ...c,
+                  hookSecret: secret,
+                  webhookUrl: `https://${currentIotOverview.relayApiId}.execute-api.${currentIotOverview.region}.amazonaws.com/v1/hooks/${chId}/${secret}`,
+                };
+                return updated;
+              });
+              return updated;
+            }
+            case 'delete_iot_webhook_channel': {
+              currentIotOverview.channels = currentIotOverview.channels.filter(
+                (c) => c.channelId !== args.channelId
+              );
+              currentIotKeys = currentIotKeys.filter((k) => k.channelId !== args.channelId);
+              return null;
+            }
+            case 'update_iot_stage_throttling': {
+              currentIotOverview.stageRateLimit = Number(args.rateLimit);
+              currentIotOverview.stageBurstLimit = Number(args.burstLimit);
+              return null;
+            }
+            case 'list_iot_device_keys': {
+              return currentIotKeys.filter((k) => k.channelId === args.channelId);
+            }
+            case 'create_iot_device_key': {
+              const ch = currentIotOverview.channels.find((c) => c.channelId === args.channelId);
+              const userName = args.customUserName?.trim() || `iot-${args.channelId}-2`;
+              const created = {
+                channelId: args.channelId,
+                userName,
+                region: currentIotOverview.region,
+                webhookUrl: ch?.webhookUrl || '',
+                iotEndpoint: currentIotOverview.iotEndpoint,
+                iotTopic: `pos420/webhooks/${args.channelId}`,
+                clientPrefix: `pos-${args.channelId}`,
+                accessKeyId: 'AKIAIOTEXTRA0000001',
+                secretAccessKey: 'iotExtraSecretAccessKeyExample0000000001',
+              };
+              currentIotKeys.push({
+                channelId: args.channelId,
+                userName,
+                region: currentIotOverview.region,
+                iotEndpoint: currentIotOverview.iotEndpoint,
+                iotTopic: created.iotTopic,
+                clientPrefix: created.clientPrefix,
+                webhookUrl: created.webhookUrl,
+                policyName: 'Pos420IotWebhookSubscribe',
+                createdAt: '2026-12-12 08:35',
+                lastUsedAt: 'Never',
+                accessKeys: [
+                  {
+                    accessKeyId: created.accessKeyId,
+                    status: 'Active',
+                    createDate: '2026-12-12 08:35',
+                    lastUsedDate: 'Never',
+                  },
+                ],
+              });
+              if (ch) ch.keyCount += 1;
+              return created;
+            }
+            case 'recreate_iot_device_key': {
+              const ch = currentIotOverview.channels.find((c) => c.channelId === args.channelId);
+              return {
+                channelId: args.channelId,
+                userName: args.userName,
+                region: currentIotOverview.region,
+                webhookUrl: ch?.webhookUrl || '',
+                iotEndpoint: currentIotOverview.iotEndpoint,
+                iotTopic: `pos420/webhooks/${args.channelId}`,
+                clientPrefix: `pos-${args.channelId}`,
+                accessKeyId: 'AKIAIOTROTATED00001',
+                secretAccessKey: 'iotRotatedSecretAccessKeyExample00000001',
+              };
+            }
+            case 'revoke_iot_device_key': {
+              currentIotKeys = currentIotKeys.filter((k) => k.userName !== args.userName);
+              return null;
+            }
+            case 'send_test_iot_webhook': {
+              const inp = args.input || {};
+              return {
+                ok: true,
+                statusCode: 200,
+                latencyMs: 17,
+                clientTransactionId: inp.clientTransactionId || 'test-tx-123',
+                responseBody: '{}',
+              };
+            }
+            case 'decommission_iot_security_warning': {
+              currentIotOverview.securityWarnings = currentIotOverview.securityWarnings.filter(
+                (w) => w.resourceId !== args.resourceId
+              );
+              return `Detached and deleted wildcard IoT Policy "${args.resourceId}".`;
+            }
             default:
               return [];
           }
@@ -588,6 +752,8 @@ test.beforeEach(async ({ page }) => {
       sesSenderKeys: DUMMY_SES_SENDER_KEYS,
       sesRuleSets: DUMMY_SES_RULE_SETS,
       sesReceiptRules: DUMMY_SES_RECEIPT_RULES,
+      iotOverview: DUMMY_IOT_WEBHOOK_OVERVIEW,
+      iotDeviceKeys: DUMMY_IOT_DEVICE_KEYS,
     }
   );
 });
@@ -831,6 +997,34 @@ test('Desktop App: Route53, EC2, S3 IAM Keys (multiple read / single write), QR 
   await page.locator('.modal').getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(page.getByText('Deleted SES receipt rule "newdomain.io".')).toBeVisible();
 
+  // 5d. IoT Webhooks (Zero-Lambda API Gateway -> AWS IoT Core WebSockets & Pos420 QR)
+  await page.getByRole('button', { name: /IoT Webhooks/i }).click();
+  await expect(page.getByText('pos420/webhooks/berlin-mitte')).toBeVisible();
+  await expect(page.getByText('AllowAllIoT')).toBeVisible();
+  await page.screenshot({ path: 'docs/desktop-iot-webhooks.png' });
+
+  // Decommission legacy AllowAllIoT security audit warning
+  await page.getByRole('button', { name: 'Decommission', exact: true }).click();
+  await page.getByRole('button', { name: 'Decommission Now', exact: true }).click();
+  await expect(
+    page.getByText('Detached and deleted wildcard IoT Policy "AllowAllIoT".')
+  ).toBeVisible();
+
+  // Create a new shop webhook channel with initial POS WebSocket key & Pos420 QR modal + live push test
+  await page.getByRole('button', { name: /Create Webhook Channel/i }).click();
+  await page.getByPlaceholder('berlin-mitte or mk10cl2a').fill('hamburg-nord');
+  await page.getByRole('button', { name: 'Create Channel', exact: true }).click();
+  await expect(
+    page.getByText('POS WebSocket Key & QR Ready — hamburg-nord')
+  ).toBeVisible();
+  await expect(
+    page.locator('img[alt="Pos420 IoT Webhook Credentials QR Code"]')
+  ).toBeVisible();
+  await page.getByRole('button', { name: /Test Live Push/i }).click();
+  await page.getByRole('button', { name: /Send Test Webhook/i }).click();
+  await expect(page.getByText(/HTTP 200 \(17 ms\)/)).toBeVisible();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+
   // 6. AWS Accounts & IAM Permissions Guide
   await page.getByRole('button', { name: /AWS Accounts/i }).click();
   await expect(page.getByText('prod-aws')).toBeVisible();
@@ -838,6 +1032,8 @@ test('Desktop App: Route53, EC2, S3 IAM Keys (multiple read / single write), QR 
   await expect(page.getByText('IAMScopedUsersOnly')).toBeVisible();
   await expect(page.getByText('arn:aws:iam::*:user/s3-bucket-users/*')).toBeVisible();
   await expect(page.getByText('arn:aws:iam::*:user/ses-smtp-users/*')).toBeVisible();
+  await expect(page.getByText('arn:aws:iam::*:user/iot-webhook-users/*')).toBeVisible();
+  await expect(page.getByText('arn:aws:iam::*:role/iot-webhook-roles/*')).toBeVisible();
   await expect(page.getByText('ec2:DescribeInstances')).toBeVisible();
   await expect(page.getByText('ec2:RebootInstances')).toBeVisible();
   await expect(page.getByText('ec2:DescribeAddresses')).toBeVisible();

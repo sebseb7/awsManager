@@ -79,6 +79,18 @@ import {
   reorderSesReceiptRuleSet,
   ensureSesS3BucketPolicy,
 } from './services/sesReceivingService.js';
+import {
+  getIotWebhookOverview,
+  createIotWebhookChannel,
+  rotateIotWebhookSecret,
+  deleteIotWebhookChannel,
+  listIotDeviceKeys,
+  createIotDeviceKey,
+  recreateIotDeviceKey,
+  revokeIotDeviceKey,
+  sendTestIotWebhook,
+  decommissionIotSecurityWarning,
+} from './services/iotWebhookService.js';
 import { useKeyboardNavigation } from './hooks/useKeyboardNavigation.js';
 
 const EMPTY_ACCOUNT_FORM = {
@@ -194,6 +206,20 @@ const CLI = () => {
   const [createdSesKeyResult, setCreatedSesKeyResult] = useState(null);
   const [sesSessionPasswords, setSesSessionPasswords] = useState({});
   const [showSmtpTestForm, setShowSmtpTestForm] = useState(false);
+
+  // AWS IoT Core + API Gateway Zero-Lambda Webhooks state
+  const [iotOverview, setIotOverview] = useState(null);
+  const [selectedIotChannelIndex, setSelectedIotChannelIndex] = useState(0);
+  const [showAddIotChannel, setShowAddIotChannel] = useState(false);
+  const [iotChannelInput, setIotChannelInput] = useState('');
+  const [iotConfirmAction, setIotConfirmAction] = useState(null); // null | 'delete' | 'rotate' | 'decommission'
+  const [selectedIotChannel, setSelectedIotChannel] = useState(null);
+  const [iotDeviceKeys, setIotDeviceKeys] = useState([]);
+  const [selectedIotKeyIndex, setSelectedIotKeyIndex] = useState(0);
+  const [showAddIotKey, setShowAddIotKey] = useState(false);
+  const [iotKeyUserName, setIotKeyUserName] = useState('');
+  const [iotKeyConfirmAction, setIotKeyConfirmAction] = useState(null); // null | 'revoke' | 'recreate'
+  const [createdIotKeyResult, setCreatedIotKeyResult] = useState(null);
   const [smtpTestFormData, setSmtpTestFormData] = useState({
     smtpHost: '',
     smtpPort: 587,
@@ -300,6 +326,20 @@ const CLI = () => {
     }
   }, [selectedAccount, screen]);
 
+  // Load IoT Webhooks overview when entering iot-webhooks screen
+  useEffect(() => {
+    if (selectedAccount && screen === 'iot-webhooks' && selectedResource?.id === 'iot-webhooks') {
+      loadIotOverviewAndHandleError(selectedAccount);
+    }
+  }, [selectedAccount, screen, selectedResource]);
+
+  // Load IoT POS device keys when entering iot-keys screen
+  useEffect(() => {
+    if (selectedAccount && selectedIotChannel && screen === 'iot-keys') {
+      loadIotDeviceKeysAndHandleError(selectedAccount, selectedIotChannel.channelId);
+    }
+  }, [selectedAccount, selectedIotChannel, screen]);
+
   // Reset state when switching resources
   useEffect(() => {
     if (selectedResource) {
@@ -355,6 +395,18 @@ const CLI = () => {
       setReceivingRuleFormData(null);
       setShowCreateRuleSetForm(false);
       setNewRuleSetName('');
+      setIotOverview(null);
+      setSelectedIotChannelIndex(0);
+      setShowAddIotChannel(false);
+      setIotChannelInput('');
+      setIotConfirmAction(null);
+      setSelectedIotChannel(null);
+      setIotDeviceKeys([]);
+      setSelectedIotKeyIndex(0);
+      setShowAddIotKey(false);
+      setIotKeyUserName('');
+      setIotKeyConfirmAction(null);
+      setCreatedIotKeyResult(null);
       setSelectedRecordIndex(0);
       setSelectedRuleIndex(0);
       setSelectedAccountIndex(0);
@@ -1809,6 +1861,178 @@ const CLI = () => {
     }
   };
 
+  const loadIotOverviewAndHandleError = async (account) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await getIotWebhookOverview(account);
+      setIotOverview(data);
+      setSelectedIotChannelIndex((prev) =>
+        Math.min(prev, Math.max(0, (data.channels?.length || 1) - 1))
+      );
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadIotDeviceKeysAndHandleError = async (account, channelId) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const keys = await listIotDeviceKeys(account, channelId);
+      setIotDeviceKeys(keys);
+      setSelectedIotKeyIndex((prev) => Math.min(prev, Math.max(0, (keys.length || 1) - 1)));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const submitAddIotChannel = async (val) => {
+    const channelId = (val ?? iotChannelInput).trim();
+    if (!channelId) return;
+    setLoading(true);
+    setError(null);
+    setStatusMessage(null);
+    try {
+      const res = await createIotWebhookChannel(selectedAccount, channelId, true, '');
+      setShowAddIotChannel(false);
+      setIotChannelInput('');
+      setStatusMessage(
+        `Created webhook channel "${res.channel.channelId}" -> ${res.channel.iotTopic}`
+      );
+      if (res.deviceKey) {
+        setCreatedIotKeyResult(res.deviceKey);
+      }
+      await loadIotOverviewAndHandleError(selectedAccount);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const confirmIotChannelAction = async () => {
+    const channels = iotOverview?.channels || [];
+    const warnings = iotOverview?.securityWarnings || [];
+    const ch = channels[selectedIotChannelIndex];
+    setLoading(true);
+    setError(null);
+    setStatusMessage(null);
+    try {
+      if (iotConfirmAction === 'delete' && ch) {
+        await deleteIotWebhookChannel(selectedAccount, ch.channelId);
+        setStatusMessage(`Deleted webhook channel "${ch.channelId}" and revoked its POS keys.`);
+      } else if (iotConfirmAction === 'rotate' && ch) {
+        await rotateIotWebhookSecret(selectedAccount, ch.channelId);
+        setStatusMessage(`Rotated webhook capability URL for "${ch.channelId}".`);
+      } else if (iotConfirmAction === 'decommission' && warnings[0]) {
+        const msg = await decommissionIotSecurityWarning(
+          selectedAccount,
+          warnings[0].kind,
+          warnings[0].resourceId
+        );
+        setStatusMessage(msg);
+      }
+      setIotConfirmAction(null);
+      setShowDeleteConfirm(false);
+      await loadIotOverviewAndHandleError(selectedAccount);
+    } catch (err) {
+      setError(err.message);
+      setIotConfirmAction(null);
+      setShowDeleteConfirm(false);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const submitAddIotKey = async (val) => {
+    if (!selectedIotChannel) return;
+    const customName = (val ?? iotKeyUserName).trim();
+    setLoading(true);
+    setError(null);
+    setStatusMessage(null);
+    try {
+      const created = await createIotDeviceKey(
+        selectedAccount,
+        selectedIotChannel.channelId,
+        customName
+      );
+      setShowAddIotKey(false);
+      setIotKeyUserName('');
+      setCreatedIotKeyResult(created);
+      setStatusMessage(`Created POS WebSocket key "${created.userName}".`);
+      await loadIotDeviceKeysAndHandleError(selectedAccount, selectedIotChannel.channelId);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const confirmIotKeyAction = async () => {
+    const target = iotDeviceKeys[selectedIotKeyIndex];
+    if (!target || !selectedIotChannel) {
+      setIotKeyConfirmAction(null);
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    setStatusMessage(null);
+    try {
+      if (iotKeyConfirmAction === 'revoke') {
+        await revokeIotDeviceKey(selectedAccount, target.userName);
+        setStatusMessage(`Revoked POS WebSocket key "${target.userName}".`);
+      } else if (iotKeyConfirmAction === 'recreate') {
+        const recreated = await recreateIotDeviceKey(
+          selectedAccount,
+          selectedIotChannel.channelId,
+          target.userName
+        );
+        setCreatedIotKeyResult(recreated);
+        setStatusMessage(`Recreated POS WebSocket key for "${target.userName}".`);
+      }
+      setIotKeyConfirmAction(null);
+      await loadIotDeviceKeysAndHandleError(selectedAccount, selectedIotChannel.channelId);
+    } catch (err) {
+      setError(err.message);
+      setIotKeyConfirmAction(null);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const sendLiveTestWebhook = async (explicitUrl, explicitChannelId) => {
+    const channels = iotOverview?.channels || [];
+    const activeCh = selectedIotChannel || channels[selectedIotChannelIndex];
+    const url = explicitUrl || activeCh?.webhookUrl;
+    const chId = explicitChannelId || activeCh?.channelId || 'TESTSHOP';
+    if (!url) return;
+    setLoading(true);
+    setError(null);
+    setStatusMessage(null);
+    try {
+      const res = await sendTestIotWebhook({
+        webhookUrl: url,
+        merchantCode: chId.replace(/[^a-z0-9]/gi, '').slice(0, 8).toUpperCase() || 'TESTSHOP',
+      });
+      if (res.ok) {
+        setStatusMessage(
+          `Test webhook delivered (HTTP ${res.statusCode} in ${res.latencyMs} ms, tx=${res.clientTransactionId}).`
+        );
+      } else {
+        setError(`Webhook returned HTTP ${res.statusCode}: ${res.responseBody}`);
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   // Determine which context we're in
   const getCurrentList = () => {
     if (screen === 'manage-accounts') return accounts;
@@ -1819,6 +2043,8 @@ const CLI = () => {
     if (screen === 'ses-keys') return sesSenderKeys;
     if (screen === 'ses-receiving') return sesReceiptRules;
     if (screen === 'ec2-instances') return [...ec2Instances, ...elasticIps];
+    if (screen === 'iot-webhooks') return iotOverview?.channels || [];
+    if (screen === 'iot-keys') return iotDeviceKeys;
     if (screen === 'rules') return rules;
     return records;
   };
@@ -1832,6 +2058,8 @@ const CLI = () => {
     if (screen === 'ses-keys') return selectedSesKeyIndex;
     if (screen === 'ses-receiving') return selectedReceivingIndex;
     if (screen === 'ec2-instances') return selectedEc2Index;
+    if (screen === 'iot-webhooks') return selectedIotChannelIndex;
+    if (screen === 'iot-keys') return selectedIotKeyIndex;
     if (screen === 'rules') return selectedRuleIndex;
     return selectedRecordIndex;
   };
@@ -1842,7 +2070,11 @@ const CLI = () => {
   // Keyboard navigation handlers
   const navigationActions = {
     handleDeleteConfirm:
-      screen === 'ec2-instances'
+      screen === 'iot-webhooks'
+        ? confirmIotChannelAction
+        : screen === 'iot-keys'
+          ? confirmIotKeyAction
+          : screen === 'ec2-instances'
         ? confirmEc2Action
         : screen === 's3-keys'
           ? confirmBucketKeyAction
@@ -1866,8 +2098,24 @@ const CLI = () => {
       setKeyConfirmAction(null);
       setSesKeyConfirmAction(null);
       setEc2ConfirmAction(null);
+      setIotConfirmAction(null);
+      setIotKeyConfirmAction(null);
     },
     handleAddRecord: (recordType) => {
+      if (screen === 'iot-webhooks') {
+        setError(null);
+        setStatusMessage(null);
+        setIotChannelInput('');
+        setShowAddIotChannel(true);
+        return;
+      }
+      if (screen === 'iot-keys') {
+        setError(null);
+        setStatusMessage(null);
+        setIotKeyUserName('');
+        setShowAddIotKey(true);
+        return;
+      }
       if (screen === 'manage-accounts') {
         openAddAccount();
       } else if (screen === 's3-buckets') {
@@ -1975,6 +2223,46 @@ const CLI = () => {
         setError(null);
         setStatusMessage(null);
         setSesKeyConfirmAction('recreate');
+      } else if (screen === 'iot-keys' && iotDeviceKeys[selectedIotKeyIndex]) {
+        setError(null);
+        setStatusMessage(null);
+        setIotKeyConfirmAction('recreate');
+      }
+    },
+    handleManageIotKeys: () => {
+      if (screen === 'iot-webhooks') {
+        const ch = (iotOverview?.channels || [])[selectedIotChannelIndex];
+        if (!ch) return;
+        setSelectedIotChannel(ch);
+        setIotDeviceKeys([]);
+        setSelectedIotKeyIndex(0);
+        setShowAddIotKey(false);
+        setIotKeyConfirmAction(null);
+        setCreatedIotKeyResult(null);
+        setStatusMessage(null);
+        setError(null);
+        setScreen('iot-keys');
+      }
+    },
+    handleRotateIotSecret: () => {
+      if (screen === 'iot-webhooks') {
+        const ch = (iotOverview?.channels || [])[selectedIotChannelIndex];
+        if (!ch) return;
+        setError(null);
+        setStatusMessage(null);
+        setIotConfirmAction('rotate');
+      }
+    },
+    handleTestIotWebhook: () => {
+      if (screen === 'iot-webhooks' || screen === 'iot-keys') {
+        sendLiveTestWebhook();
+      }
+    },
+    handleDecommissionIotWarning: () => {
+      if (screen === 'iot-webhooks' && (iotOverview?.securityWarnings || []).length > 0) {
+        setError(null);
+        setStatusMessage(null);
+        setIotConfirmAction('decommission');
       }
     },
     handleManageSesKeys: () => {
@@ -2153,6 +2441,20 @@ const CLI = () => {
         setSesKeyConfirmAction('revoke');
         return;
       }
+      if (screen === 'iot-webhooks') {
+        if (!(iotOverview?.channels || [])[selectedIotChannelIndex]) return;
+        setError(null);
+        setStatusMessage(null);
+        setIotConfirmAction('delete');
+        return;
+      }
+      if (screen === 'iot-keys') {
+        if (!iotDeviceKeys[selectedIotKeyIndex]) return;
+        setError(null);
+        setStatusMessage(null);
+        setIotKeyConfirmAction('revoke');
+        return;
+      }
       setError(null);
       setStatusMessage(null);
       setShowDeleteConfirm(true);
@@ -2174,6 +2476,10 @@ const CLI = () => {
         setSelectedReceivingIndex((prev) => Math.max(0, prev - 1));
       } else if (screen === 'ec2-instances') {
         setSelectedEc2Index((prev) => Math.max(0, prev - 1));
+      } else if (screen === 'iot-webhooks') {
+        setSelectedIotChannelIndex((prev) => Math.max(0, prev - 1));
+      } else if (screen === 'iot-keys') {
+        setSelectedIotKeyIndex((prev) => Math.max(0, prev - 1));
       } else if (screen === 'rules') {
         setSelectedRuleIndex(prev => Math.max(0, prev - 1));
       } else {
@@ -2198,6 +2504,11 @@ const CLI = () => {
       } else if (screen === 'ec2-instances') {
         const total = ec2Instances.length + elasticIps.length;
         setSelectedEc2Index((prev) => Math.min(Math.max(0, total - 1), prev + 1));
+      } else if (screen === 'iot-webhooks') {
+        const total = (iotOverview?.channels || []).length;
+        setSelectedIotChannelIndex((prev) => Math.min(Math.max(0, total - 1), prev + 1));
+      } else if (screen === 'iot-keys') {
+        setSelectedIotKeyIndex((prev) => Math.min(Math.max(0, iotDeviceKeys.length - 1), prev + 1));
       } else if (screen === 'rules') {
         setSelectedRuleIndex(prev => Math.min(rules.length - 1, prev + 1));
       } else {
@@ -2209,6 +2520,14 @@ const CLI = () => {
         dismissCreatedIamResult();
       } else if (createdSesKeyResult) {
         setCreatedSesKeyResult(null);
+      } else if (createdIotKeyResult) {
+        setCreatedIotKeyResult(null);
+      } else if (showAddIotChannel) {
+        setShowAddIotChannel(false);
+        setError(null);
+      } else if (showAddIotKey) {
+        setShowAddIotKey(false);
+        setError(null);
       } else if (showSmtpTestForm) {
         cancelSmtpTest();
       } else if (showReceivingRuleForm) {
@@ -2317,6 +2636,27 @@ const CLI = () => {
         setEc2ConfirmAction(null);
         setStatusMessage(null);
         setError(null);
+      } else if (screen === 'iot-keys') {
+        setScreen('iot-webhooks');
+        setSelectedIotChannel(null);
+        setIotDeviceKeys([]);
+        setSelectedIotKeyIndex(0);
+        setShowAddIotKey(false);
+        setIotKeyConfirmAction(null);
+        setCreatedIotKeyResult(null);
+        setStatusMessage(null);
+        setError(null);
+        loadIotOverviewAndHandleError(selectedAccount);
+      } else if (screen === 'iot-webhooks') {
+        setScreen('account');
+        setSelectedAccount(null);
+        setIotOverview(null);
+        setSelectedIotChannelIndex(0);
+        setShowAddIotChannel(false);
+        setIotConfirmAction(null);
+        setCreatedIotKeyResult(null);
+        setStatusMessage(null);
+        setError(null);
       } else if (screen === 'records' || screen === 'rules') {
         if (screen === 'records') {
           setScreen('zone');
@@ -2366,12 +2706,17 @@ const CLI = () => {
       Boolean(objectFormMode) ||
       Boolean(addKeyRole) ||
       Boolean(createdIamResult) ||
-      Boolean(createdSesKeyResult),
+      Boolean(createdSesKeyResult) ||
+      Boolean(createdIotKeyResult) ||
+      showAddIotChannel ||
+      showAddIotKey,
     showDeleteConfirm:
       showDeleteConfirm ||
       Boolean(keyConfirmAction) ||
       Boolean(sesKeyConfirmAction) ||
-      Boolean(ec2ConfirmAction),
+      Boolean(ec2ConfirmAction) ||
+      Boolean(iotConfirmAction) ||
+      Boolean(iotKeyConfirmAction),
     records: currentRecords,
     selectedRecordIndex: currentIndex,
   };
@@ -2524,6 +2869,32 @@ const CLI = () => {
       setEipPtrInput={setEipPtrInput}
       submitEditEipPtr={submitEditEipPtr}
       ec2ConfirmAction={ec2ConfirmAction}
+      iotOverview={iotOverview}
+      selectedIotChannelIndex={selectedIotChannelIndex}
+      showAddIotChannel={showAddIotChannel}
+      iotChannelInput={iotChannelInput}
+      setIotChannelInput={setIotChannelInput}
+      submitAddIotChannel={submitAddIotChannel}
+      cancelAddIotChannel={() => {
+        setShowAddIotChannel(false);
+        setError(null);
+      }}
+      iotConfirmAction={iotConfirmAction}
+      selectedIotChannel={selectedIotChannel}
+      iotDeviceKeys={iotDeviceKeys}
+      selectedIotKeyIndex={selectedIotKeyIndex}
+      showAddIotKey={showAddIotKey}
+      iotKeyUserName={iotKeyUserName}
+      setIotKeyUserName={setIotKeyUserName}
+      submitAddIotKey={submitAddIotKey}
+      cancelAddIotKey={() => {
+        setShowAddIotKey(false);
+        setError(null);
+      }}
+      iotKeyConfirmAction={iotKeyConfirmAction}
+      createdIotKeyResult={createdIotKeyResult}
+      dismissCreatedIotKeyResult={() => setCreatedIotKeyResult(null)}
+      sendLiveTestWebhook={sendLiveTestWebhook}
     />
   );
 };

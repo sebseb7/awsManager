@@ -1,6 +1,6 @@
 import { useInput } from 'ink';
 
-const LIST_SCREENS = ['records', 'rules', 'manage-accounts', 's3-buckets', 's3-objects', 's3-keys', 'ses-identities', 'ses-keys', 'ses-receiving', 'ec2-instances'];
+const LIST_SCREENS = ['records', 'rules', 'manage-accounts', 's3-buckets', 's3-objects', 's3-keys', 'ses-identities', 'ses-keys', 'ses-receiving', 'ec2-instances', 'iot-webhooks', 'iot-keys'];
 
 /**
  * Custom hook for handling global keyboard navigation
@@ -50,6 +50,10 @@ export const useKeyboardNavigation = (navigationState, navigationActions) => {
     handleDisassociateEip,
     handleReleaseEip,
     handleTabEc2Section,
+    handleManageIotKeys,
+    handleRotateIotSecret,
+    handleTestIotWebhook,
+    handleDecommissionIotWarning,
     handleDeleteRecord,
     handleUpArrow,
     handleDownArrow,
@@ -79,7 +83,7 @@ export const useKeyboardNavigation = (navigationState, navigationActions) => {
     // Handle 'a' to add a rule, AWS account, S3 bucket, SES identity, or SES SMTP sender key
     if (
       input === 'a' &&
-      (screen === 'rules' || screen === 'manage-accounts' || screen === 's3-buckets' || screen === 'ses-identities' || screen === 'ses-keys') &&
+      (screen === 'rules' || screen === 'manage-accounts' || screen === 's3-buckets' || screen === 'ses-identities' || screen === 'ses-keys' || screen === 'iot-webhooks' || screen === 'iot-keys') &&
       !showAddRecord
     ) {
       handleAddRecord();
@@ -200,6 +204,42 @@ export const useKeyboardNavigation = (navigationState, navigationActions) => {
       }
       if (input === 't') {
         handleTestSesSmtp?.();
+        return;
+      }
+      if (input === 'r' && records.length > 0) {
+        handleRecreateKey?.();
+        return;
+      }
+    }
+
+    // Handle IoT Webhooks screen keys
+    if (screen === 'iot-webhooks' && !showAddRecord) {
+      if ((input === 'k' || key.return) && records.length > 0) {
+        handleManageIotKeys?.();
+        return;
+      }
+      if (input === 'r' && records.length > 0) {
+        handleRotateIotSecret?.();
+        return;
+      }
+      if (input === 't' && records.length > 0) {
+        handleTestIotWebhook?.();
+        return;
+      }
+      if (input === 'x') {
+        handleDecommissionIotWarning?.();
+        return;
+      }
+    }
+
+    // Handle IoT Device Keys screen keys
+    if (screen === 'iot-keys' && !showAddRecord) {
+      if (input === 'n') {
+        handleAddRecord();
+        return;
+      }
+      if (input === 't') {
+        handleTestIotWebhook?.();
         return;
       }
       if (input === 'r' && records.length > 0) {

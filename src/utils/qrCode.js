@@ -62,6 +62,40 @@ export const buildSmtpQrPayload = ({
 };
 
 /**
+ * Build a compact JSON payload for Pos420 SumUp IoT WebSocket + Webhook credentials QR codes.
+ * @param {Object} params
+ * @param {string} params.webhookUrl
+ * @param {string} params.iotEndpoint
+ * @param {string} params.region
+ * @param {string} params.iotTopic
+ * @param {string} params.clientPrefix
+ * @param {string} params.accessKeyId
+ * @param {string} params.secretAccessKey
+ * @returns {string}
+ */
+export const buildIotWebhookQrPayload = ({
+  webhookUrl,
+  iotEndpoint,
+  region,
+  iotTopic,
+  clientPrefix,
+  accessKeyId,
+  secretAccessKey,
+}) => {
+  const payload = {
+    pos420settings: 1,
+    sumupwebhook: webhookUrl,
+    sumupiotendpoint: iotEndpoint,
+    sumupiotregion: region,
+    sumupiottopic: iotTopic,
+    sumupiotclientprefix: clientPrefix,
+    sumupiotaccesskey: accessKeyId,
+    sumupiotsecretkey: secretAccessKey,
+  };
+  return JSON.stringify(payload);
+};
+
+/**
  * Render a QR code into compact Unicode half-block terminal lines.
  * Intended to be displayed with black foreground on white background so
  * cameras can scan it reliably on both dark and light terminal themes.

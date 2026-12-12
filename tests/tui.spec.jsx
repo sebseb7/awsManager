@@ -34,7 +34,16 @@ import {
   DUMMY_SES_SENDER_KEYS,
   DUMMY_SES_RULE_SETS,
   DUMMY_SES_RECEIPT_RULES,
+  DUMMY_IOT_WEBHOOK_OVERVIEW,
+  DUMMY_IOT_DEVICE_KEYS,
 } from './fixtures/dummyData.mjs';
+import {
+  buildIotSubscribePolicy,
+  buildPos420IotQrPayload,
+  generateWebhookSecret,
+  isWildcardIotPolicyDocument,
+  validateIotChannelId,
+} from '../src/services/iotWebhookService.js';
 import {
   mergeSesBucketPolicy,
   validateSesName,
@@ -712,4 +721,62 @@ test('TUI & Vault: 6-digit PIN encryption, salted PIN hash verification, and PIN
   } finally {
     rmSync(tempLegacyDir, { recursive: true, force: true });
   }
+
+  // Verify IoT Webhooks pure policy/validation helpers and TUI screens
+  expect(validateIotChannelId('Berlin-Mitte')).toBe('berlin-mitte');
+  expect(() => validateIotChannelId('-bad-')).toThrow();
+  const generatedSecret = generateWebhookSecret();
+  expect(generatedSecret).toMatch(/^wh_[a-f0-9]{48}$/);
+  expect(
+    isWildcardIotPolicyDocument('{"Statement":[{"Effect":"Allow","Action":"*","Resource":"*"}]}')
+  ).toBe(true);
+  const subPolicy = buildIotSubscribePolicy('eu-central-1', '419642057465', 'berlin-mitte');
+  expect(JSON.stringify(subPolicy)).toContain('client/pos-berlin-mitte-*');
+  expect(JSON.stringify(subPolicy)).toContain('topic/pos420/webhooks/berlin-mitte');
+  expect(JSON.stringify(subPolicy)).not.toContain('iot:Publish');
+
+  const qrObj = buildPos420IotQrPayload({
+    webhookUrl: 'https://api.example/v1/hooks/berlin-mitte/wh_abc',
+    iotEndpoint: 'a1xi3dcb2q0mbz-ats.iot.eu-central-1.amazonaws.com',
+    region: 'eu-central-1',
+    iotTopic: 'pos420/webhooks/berlin-mitte',
+    clientPrefix: 'pos-berlin-mitte',
+    accessKeyId: 'AKIAEXAMPLE',
+    secretAccessKey: 'SECRETEXAMPLE',
+  });
+  expect(qrObj.pos420settings).toBe(1);
+  expect(qrObj.sumupiottopic).toBe('pos420/webhooks/berlin-mitte');
+});
+
+test('TUI: IoT Webhooks (Zero-Lambda APIGW -> AWS IoT Core WSS) & POS keys screenshot', async ({
+  page,
+}) => {
+  const iotAnsi = await renderInkToAnsi(
+    <App
+      {...BASE_TUI_PROPS}
+      screen="iot-webhooks"
+      selectedResource={{ id: 'iot-webhooks', label: 'IoT Webhooks' }}
+      iotOverview={DUMMY_IOT_WEBHOOK_OVERVIEW}
+      selectedIotChannelIndex={0}
+    />,
+    { columns: 115, rows: 28 }
+  );
+  const iotPlain = stripAnsi(iotAnsi);
+  expect(iotPlain).toContain('Zero-Lambda APIGW -> AWS IoT Core WSS');
+  expect(iotPlain).toContain('pos420/webhooks/berlin-mitte');
+  expect(iotPlain).toContain('AllowAllIoT');
+  await screenshotAnsiTerminal(page, iotAnsi, 'docs/tui-iot-webhooks.png');
+
+  const iotKeysAnsi = await renderInkToAnsi(
+    <App
+      {...BASE_TUI_PROPS}
+      screen="iot-keys"
+      selectedResource={{ id: 'iot-webhooks', label: 'IoT Webhooks' }}
+      selectedIotChannel={DUMMY_IOT_WEBHOOK_OVERVIEW.channels[0]}
+      iotDeviceKeys={DUMMY_IOT_DEVICE_KEYS}
+      selectedIotKeyIndex={0}
+    />,
+    { columns: 115, rows: 20 }
+  );
+  expect(stripAnsi(iotKeysAnsi)).toContain('iot-berlin-mitte');
 });

@@ -7,6 +7,7 @@ const RESOURCE_TYPES = [
   { id: 'ec2', label: 'EC2 Security Groups (Inbound Rules)' },
   { id: 's3', label: 'S3 Buckets (Buckets & Objects)' },
   { id: 'ses', label: 'Amazon SES (Identities, SMTP & Email Receiving)' },
+  { id: 'iot-webhooks', label: 'IoT Webhooks (Zero-Lambda APIGW -> AWS IoT Core WSS & Pos420 QR)' },
   { id: 'accounts', label: 'Manage AWS Accounts (Add / Edit / Remove)' },
 ];
 

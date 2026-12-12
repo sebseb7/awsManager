@@ -7,7 +7,7 @@
 - **macOS (Apple Silicon `.dmg`):** [AWS Manager_2.8.0_aarch64.dmg](https://github.com/sebseb7/awsManager/releases/download/v2.8.0/AWS.Manager_2.8.0_aarch64.dmg)
 - **Windows (x64 `.exe`):** [AWS Manager_2.8.0_x64-setup.exe](https://github.com/sebseb7/awsManager/releases/download/v2.8.0/AWS.Manager_2.8.0_x64-setup.exe)
 
-A terminal-based and native desktop UI tool for managing AWS Route53, EC2 Instances & Elastic IPs (with Reboot Lock protection), EC2 Security Groups, S3 Buckets (with scoped IAM key management), Amazon SES Identities (domains & email addresses), and AWS credential profiles across multiple accounts.
+A terminal-based and native desktop UI tool for managing AWS Route53, EC2 Instances & Elastic IPs (with Reboot Lock protection), EC2 Security Groups, S3 Buckets (with scoped IAM key management), Amazon SES Identities (domains & email addresses), Zero-Lambda API Gateway -> AWS IoT Core WebSocket Webhooks (with Pos420 QR provisioning), and AWS credential profiles across multiple accounts.
 
 ## Screenshots
 
@@ -25,9 +25,13 @@ A terminal-based and native desktop UI tool for managing AWS Route53, EC2 Instan
 | :---: | :---: |
 | ![Desktop S3 QR Credentials](docs/desktop-s3-qr.png) | ![Desktop Amazon SES](docs/desktop-ses.png) |
 
-| Amazon SES Email Receiving (S3 Rules) | AWS Accounts & Minimum IAM Permissions Guide |
+| Amazon SES Email Receiving (S3 Rules) | IoT Webhooks (Zero-Lambda APIGW -> IoT WSS) |
 | :---: | :---: |
-| ![Desktop Amazon SES Email Receiving](docs/desktop-ses-receiving.png) | ![Desktop Accounts](docs/desktop-accounts.png) |
+| ![Desktop Amazon SES Email Receiving](docs/desktop-ses-receiving.png) | ![Desktop IoT Webhooks](docs/desktop-iot-webhooks.png) |
+
+| AWS Accounts & Minimum IAM Permissions Guide | |
+| :---: | :---: |
+| ![Desktop Accounts](docs/desktop-accounts.png) | |
 
 ### Terminal UI (TUI)
 
@@ -42,6 +46,10 @@ A terminal-based and native desktop UI tool for managing AWS Route53, EC2 Instan
 | Amazon SES Identities | Amazon SES Email Receiving (S3 Rules) |
 | :---: | :---: |
 | ![TUI Amazon SES](docs/tui-ses.png) | ![TUI Amazon SES Email Receiving](docs/tui-ses-receiving.png) |
+
+| IoT Webhooks (Zero-Lambda APIGW -> IoT WSS) | |
+| :---: | :---: |
+| ![TUI IoT Webhooks](docs/tui-iot-webhooks.png) | |
 
 > Screenshots are generated automatically with dummy data by running `npm test` (Playwright + Ink).
 
@@ -88,6 +96,9 @@ npm i . && npm run build && npm run start
   - Highlights unverified email identities with an **Action required** inbox verification banner and one-click **Resend** verification email action
   - Manages multiple per-email **SMTP Sender Keys** (`AmazonSesSendingAccess` IAM users under `/ses-smtp-users/`, scoped to `ses:FromAddress`) with SigV4-derived SMTP passwords, rotation, revocation, and an integrated **SMTP Send Tester** (`lettre` in Desktop, `nodemailer` in TUI)
   - **Email Receiving (Receipt Rule Sets & S3 Delivery Rules)**: Manage SES v1 receipt rule sets (create, activate, switch, delete inactive sets) and ordered S3 delivery receipt rules (rule status enable/disable, TLS policy `Optional`/`Required`, spam & virus scanning, recipient domain/address conditions, S3 bucket & object key prefix, optional KMS encryption with default `alias/aws/ses` ARN resolution, optional IAM Role & SNS topic, rule reordering, and one-click `AllowSESPuts` S3 bucket policy provisioning)
+- **IoT Webhooks (Zero-Lambda API Gateway -> AWS IoT Core WebSockets & Pos420 QR)** — Provision and manage enterprise, zero-cold-start webhook channels for POS payment terminals behind CGNAT:
+  - **Zero-Lambda Edge Validation & Sanitization**: Auto-provisions a regional REST API (`pos420-webhooks`, stage `v1` with configurable RPS/burst throttling) backed by an isolated IAM execution role (`/iot-webhook-roles/`), Draft-04 JSON Schema body validation (`solo.transaction.updated`), `passthroughBehavior: NEVER` VTL payload sanitization, and per-shop 192-bit `wh_...` capability URLs with one-click URL rotation
+  - **Multi-Terminal WebSocket Isolation (`wss://:443`) & Pos420 QR Codes**: Manages scoped subscribe-only IAM keys under `/iot-webhook-users/` (`iot:Connect` on `pos-<channel>-*`, `iot:Subscribe`/`iot:Receive` on `pos420/webhooks/<channel>`, zero `iot:Publish`) and renders compact `pos420settings` v1 QR codes + an integrated live HTTPS webhook push tester and legacy wildcard-policy security auditor
 - **AWS Account Management & 6-Digit PIN-Encrypted Auth Vault** — Add, edit, and remove AWS credential profiles directly from the tool, with an interactive **Minimum IAM Permissions** policy generator:
   - **PIN-Only Encrypted Storage**: Auth data is stored exclusively encrypted in `~/.awsmanager/auth.enc.json` (never in plaintext on disk; existing `~/.aws-domain-manager/auth.enc.json` vaults are migrated automatically)
   - **Salted PIN Hash Verification**: When the first account is created, the app prompts for a **6-digit PIN**, generates a random 16-byte cryptographic salt, stores a salted PBKDF2-HMAC-SHA256 verification hash (`pinHash`) to immediately verify whether an entered PIN is correct, and asks for that 6-digit PIN on every launch of the app
@@ -165,7 +176,7 @@ Resource Selection
 
 ## Minimum IAM Permissions (Least Privilege)
 
-Create a dedicated IAM user for this tool instead of using root or `AdministratorAccess` credentials. The optimized policy below fits under AWS's **2,048-character** inline user policy limit (~1,365 non-whitespace characters; ~1,986 total characters) — omit any actions or statements for services you do not use (or customize interactively in the Desktop App's **AWS Accounts** view):
+Create a dedicated IAM user for this tool instead of using root or `AdministratorAccess` credentials. The optimized policy below fits under AWS's **2,048-character** inline user policy limit (~1,361 non-whitespace characters; ~1,979 total characters) — omit any actions or statements for services you do not use (or customize interactively in the Desktop App's **AWS Accounts** view):
 
 ```json
 {
@@ -183,10 +194,7 @@ Create a dedicated IAM user for this tool instead of using root or `Administrato
         "ec2:StopInstances",
         "ec2:CreateTags",
         "ec2:DeleteTags",
-        "ec2:AllocateAddress",
-        "ec2:AssociateAddress",
-        "ec2:DisassociateAddress",
-        "ec2:ReleaseAddress",
+        "ec2:*Address",
         "ec2:*Address*Attribute",
         "ec2:DescribeSecurityGroups",
         "ec2:DescribeSecurityGroupRules",
@@ -197,7 +205,10 @@ Create a dedicated IAM user for this tool instead of using root or `Administrato
         "ses:ListEmailIdentities",
         "ses:CreateEmailIdentity",
         "ses:*EmailIdentity",
-        "ses:*ReceiptRule*"
+        "ses:*ReceiptRule*",
+        "iot:DescribeEndpoint",
+        "iot:*Policy*",
+        "apigateway:*"
       ],
       "Resource": "*"
     },
@@ -233,17 +244,16 @@ Create a dedicated IAM user for this tool instead of using root or `Administrato
       "Sid": "IAMScopedUsersOnly",
       "Effect": "Allow",
       "Action": [
-        "iam:GetUser",
-        "iam:ListUserTags",
-        "iam:CreateUser",
-        "iam:DeleteUser",
-        "iam:TagUser",
-        "iam:*UserPolic*",
-        "iam:*AccessKey*"
+        "iam:*User*",
+        "iam:*AccessKey*",
+        "iam:*Role*",
+        "iam:PassRole"
       ],
       "Resource": [
         "arn:aws:iam::*:user/s3-bucket-users/*",
-        "arn:aws:iam::*:user/ses-smtp-users/*"
+        "arn:aws:iam::*:user/ses-smtp-users/*",
+        "arn:aws:iam::*:user/iot-webhook-users/*",
+        "arn:aws:iam::*:role/iot-webhook-roles/*"
       ]
     }
   ]
@@ -252,6 +262,6 @@ Create a dedicated IAM user for this tool instead of using root or `Administrato
 
 ### Locking down permissions further
 
-- **IAM user isolation**: Optional per-bucket S3 users are placed under `/s3-bucket-users/` (`arn:aws:iam::<account-id>:user/s3-bucket-users/*`) and per-email SES SMTP sender users under `/ses-smtp-users/` (`arn:aws:iam::<account-id>:user/ses-smtp-users/*`). The `IAMScopedUsersOnly` statement ensures this tool's management user cannot modify any other IAM users in your account. Omit it (and `iam:ListUsers`) if you don't manage per-bucket or per-email IAM keys.
+- **IAM user & role isolation**: Optional per-bucket S3 users are placed under `/s3-bucket-users/`, per-email SES SMTP sender users under `/ses-smtp-users/`, POS WebSocket users under `/iot-webhook-users/`, and API Gateway execution roles under `/iot-webhook-roles/`. The `IAMScopedUsersOnly` statement ensures this tool's management user cannot modify or pass any other IAM users or roles in your account.
 - **Scoped Route53 / S3 resources**: Replace `arn:aws:route53:::hostedzone/*` with specific hosted zone IDs, or `arn:aws:s3:::*` with specific bucket name patterns (e.g. `arn:aws:s3:::my-prefix-*`).
 - **Read-only usage**: Remove write actions (`ChangeResourceRecordSets`, `RebootInstances`, `StartInstances`, `StopInstances`, `CreateTags`, `DeleteTags`, `AllocateAddress`, `AssociateAddress`, `DisassociateAddress`, `ReleaseAddress`, `AuthorizeSecurityGroupIngress`, `RevokeSecurityGroupIngress`, `CreateBucket`, `DeleteBucket`, `PutObject`, `DeleteObject`, `CreateEmailIdentity`, `DeleteEmailIdentity`, `iam:ListUsers`) and the `IAMScopedUsersOnly` statement if you only need read/view access.

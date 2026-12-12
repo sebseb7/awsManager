@@ -14,6 +14,7 @@ export const IamPermissionsGuide: React.FC<Props> = ({ defaultExpanded = false }
   const [includeIamBucketUsers, setIncludeIamBucketUsers] = useState(true);
   const [includeSes, setIncludeSes] = useState(true);
   const [includeSesSmtpUsers, setIncludeSesSmtpUsers] = useState(true);
+  const [includeIotWebhooks, setIncludeIotWebhooks] = useState(true);
   const [readOnly, setReadOnly] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -41,10 +42,7 @@ export const IamPermissionsGuide: React.FC<Props> = ({ defaultExpanded = false }
               'ec2:StopInstances',
               'ec2:CreateTags',
               'ec2:DeleteTags',
-              'ec2:AllocateAddress',
-              'ec2:AssociateAddress',
-              'ec2:DisassociateAddress',
-              'ec2:ReleaseAddress',
+              'ec2:*Address',
               'ec2:*Address*Attribute',
             ])
       );
@@ -67,7 +65,7 @@ export const IamPermissionsGuide: React.FC<Props> = ({ defaultExpanded = false }
       wildcardActions.push('s3:ListAllMyBuckets');
     }
 
-    if ((includeIamBucketUsers || includeSesSmtpUsers) && !readOnly) {
+    if ((includeIamBucketUsers || includeSesSmtpUsers || includeIotWebhooks) && !readOnly) {
       wildcardActions.push('iam:ListUsers');
     }
 
@@ -86,6 +84,14 @@ export const IamPermissionsGuide: React.FC<Props> = ({ defaultExpanded = false }
               'ses:*EmailIdentity',
               'ses:*ReceiptRule*',
             ])
+      );
+    }
+
+    if (includeIotWebhooks) {
+      wildcardActions.push(
+        ...(readOnly
+          ? ['iot:DescribeEndpoint', 'iot:ListPolicies', 'iot:GetPolicy', 'apigateway:GET']
+          : ['iot:DescribeEndpoint', 'iot:*Policy*', 'apigateway:*'])
       );
     }
 
@@ -137,20 +143,20 @@ export const IamPermissionsGuide: React.FC<Props> = ({ defaultExpanded = false }
     if (includeSesSmtpUsers && !readOnly) {
       scopedIamResources.push('arn:aws:iam::*:user/ses-smtp-users/*');
     }
+    if (includeIotWebhooks && !readOnly) {
+      scopedIamResources.push('arn:aws:iam::*:user/iot-webhook-users/*');
+      scopedIamResources.push('arn:aws:iam::*:role/iot-webhook-roles/*');
+    }
 
     if (scopedIamResources.length > 0) {
+      const iamActions = ['iam:*User*', 'iam:*AccessKey*'];
+      if (includeIotWebhooks && !readOnly) {
+        iamActions.push('iam:*Role*', 'iam:PassRole');
+      }
       statements.push({
         Sid: 'IAMScopedUsersOnly',
         Effect: 'Allow',
-        Action: [
-          'iam:GetUser',
-          'iam:ListUserTags',
-          'iam:CreateUser',
-          'iam:DeleteUser',
-          'iam:TagUser',
-          'iam:*UserPolic*',
-          'iam:*AccessKey*',
-        ],
+        Action: iamActions,
         Resource: scopedIamResources.length === 1 ? scopedIamResources[0] : scopedIamResources,
       });
     }
@@ -171,6 +177,7 @@ export const IamPermissionsGuide: React.FC<Props> = ({ defaultExpanded = false }
     includeIamBucketUsers,
     includeSes,
     includeSesSmtpUsers,
+    includeIotWebhooks,
     readOnly,
   ]);
 
@@ -272,6 +279,14 @@ export const IamPermissionsGuide: React.FC<Props> = ({ defaultExpanded = false }
               />
               <span>SES SMTP Sender Keys</span>
             </label>
+            <label className="perm-check">
+              <input
+                type="checkbox"
+                checked={includeIotWebhooks}
+                onChange={(e) => setIncludeIotWebhooks(e.target.checked)}
+              />
+              <span>IoT Webhooks (API Gateway + IoT WSS)</span>
+            </label>
             <label className="perm-check perm-check-readonly">
               <input
                 type="checkbox"
@@ -298,10 +313,12 @@ export const IamPermissionsGuide: React.FC<Props> = ({ defaultExpanded = false }
 
           <div className="permissions-notes">
             <div>
-              <strong>IAM user isolation:</strong> Per-bucket S3 users are placed under{' '}
-              <code className="mono">/s3-bucket-users/</code> and per-email SES SMTP sender users
-              under <code className="mono">/ses-smtp-users/</code>, so this management account
-              cannot modify any other IAM users.
+              <strong>IAM user &amp; role isolation:</strong> Per-bucket S3 users are placed under{' '}
+              <code className="mono">/s3-bucket-users/</code>, per-email SES SMTP sender users under{' '}
+              <code className="mono">/ses-smtp-users/</code>, POS WebSocket users under{' '}
+              <code className="mono">/iot-webhook-users/</code>, and API Gateway execution roles
+              under <code className="mono">/iot-webhook-roles/</code>, so this management account
+              cannot modify any other IAM users or roles.
             </div>
             <div>
               <strong>Further scoping:</strong> Replace{' '}

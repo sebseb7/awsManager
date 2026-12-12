@@ -1,6 +1,7 @@
 mod aws_client;
 mod ec2;
 mod iam;
+mod iot_webhooks;
 mod profiles;
 mod route53;
 mod s3;
@@ -10,6 +11,10 @@ mod ses_smtp;
 
 use ec2::{AddRuleInput, Ec2InstanceDto, ElasticIpDto, InboundRuleDto, SecurityGroupDto};
 use iam::{BucketIamUserDto, CreatedIamUserDto};
+use iot_webhooks::{
+    CreateIotChannelResultDto, CreatedIotDeviceKeyDto, IotDeviceKeyUserDto,
+    IotWebhookChannelDto, IotWebhookOverviewDto, WebhookTestInput, WebhookTestResultDto,
+};
 use profiles::{AccountInput, AuthStatus, AwsProfile};
 use route53::{DnsRecordDto, HostedZoneDto, RecordInput};
 use s3::{BucketCorsDto, BucketDto, S3ObjectDto};
@@ -481,6 +486,94 @@ async fn ensure_ses_s3_bucket_policy(
     ses_receiving::ensure_ses_s3_bucket_policy(&profile, &bucket_name).await
 }
 
+#[tauri::command]
+async fn get_iot_webhook_overview(profile: String) -> Result<IotWebhookOverviewDto, String> {
+    iot_webhooks::get_iot_webhook_overview(&profile).await
+}
+
+#[tauri::command]
+async fn create_iot_webhook_channel(
+    profile: String,
+    channel_id: String,
+    create_initial_key: bool,
+    custom_user_name: String,
+) -> Result<CreateIotChannelResultDto, String> {
+    iot_webhooks::create_iot_webhook_channel(
+        &profile,
+        &channel_id,
+        create_initial_key,
+        &custom_user_name,
+    )
+    .await
+}
+
+#[tauri::command]
+async fn rotate_iot_webhook_secret(
+    profile: String,
+    channel_id: String,
+) -> Result<IotWebhookChannelDto, String> {
+    iot_webhooks::rotate_iot_webhook_secret(&profile, &channel_id).await
+}
+
+#[tauri::command]
+async fn delete_iot_webhook_channel(profile: String, channel_id: String) -> Result<(), String> {
+    iot_webhooks::delete_iot_webhook_channel(&profile, &channel_id).await
+}
+
+#[tauri::command]
+async fn update_iot_stage_throttling(
+    profile: String,
+    rate_limit: f64,
+    burst_limit: i32,
+) -> Result<(), String> {
+    iot_webhooks::update_iot_stage_throttling(&profile, rate_limit, burst_limit).await
+}
+
+#[tauri::command]
+async fn list_iot_device_keys(
+    profile: String,
+    channel_id: String,
+) -> Result<Vec<IotDeviceKeyUserDto>, String> {
+    iot_webhooks::list_iot_device_keys(&profile, &channel_id).await
+}
+
+#[tauri::command]
+async fn create_iot_device_key(
+    profile: String,
+    channel_id: String,
+    custom_user_name: String,
+) -> Result<CreatedIotDeviceKeyDto, String> {
+    iot_webhooks::create_iot_device_key(&profile, &channel_id, &custom_user_name).await
+}
+
+#[tauri::command]
+async fn recreate_iot_device_key(
+    profile: String,
+    channel_id: String,
+    user_name: String,
+) -> Result<CreatedIotDeviceKeyDto, String> {
+    iot_webhooks::recreate_iot_device_key(&profile, &channel_id, &user_name).await
+}
+
+#[tauri::command]
+async fn revoke_iot_device_key(profile: String, user_name: String) -> Result<(), String> {
+    iot_webhooks::revoke_iot_device_key(&profile, &user_name).await
+}
+
+#[tauri::command]
+async fn send_test_iot_webhook(input: WebhookTestInput) -> Result<WebhookTestResultDto, String> {
+    iot_webhooks::send_test_iot_webhook(input).await
+}
+
+#[tauri::command]
+async fn decommission_iot_security_warning(
+    profile: String,
+    kind: String,
+    resource_id: String,
+) -> Result<String, String> {
+    iot_webhooks::decommission_iot_security_warning(&profile, &kind, &resource_id).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -548,7 +641,18 @@ pub fn run() {
             toggle_ses_receipt_rule,
             delete_ses_receipt_rule,
             reorder_ses_receipt_rule_set,
-            ensure_ses_s3_bucket_policy
+            ensure_ses_s3_bucket_policy,
+            get_iot_webhook_overview,
+            create_iot_webhook_channel,
+            rotate_iot_webhook_secret,
+            delete_iot_webhook_channel,
+            update_iot_stage_throttling,
+            list_iot_device_keys,
+            create_iot_device_key,
+            recreate_iot_device_key,
+            revoke_iot_device_key,
+            send_test_iot_webhook,
+            decommission_iot_security_warning
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

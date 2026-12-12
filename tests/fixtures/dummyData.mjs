@@ -577,3 +577,78 @@ export const DUMMY_SES_RECEIPT_RULES = [
     otherActionTypes: ['SNSAction'],
   },
 ];
+
+export const DUMMY_IOT_WEBHOOK_OVERVIEW = {
+  region: 'eu-central-1',
+  accountId: '419642057465',
+  iotEndpoint: 'a1xi3dcb2q0mbz-ats.iot.eu-central-1.amazonaws.com',
+  relayApiId: 'k9p2m8x1q0',
+  relayApiName: 'pos420-webhooks',
+  stageName: 'v1',
+  stageRateLimit: 50,
+  stageBurstLimit: 100,
+  executionRoleArn: 'arn:aws:iam::419642057465:role/iot-webhook-roles/pos420-apigw-iot-eu-central-1',
+  channels: [
+    {
+      channelId: 'berlin-mitte',
+      channelResourceId: 'res_ch_1',
+      secretResourceId: 'res_sec_1',
+      hookSecret: 'wh_8f3a9c21d4e7b019c8a72615f4e3d2c1b0a9f8e7d6c5b4a3',
+      webhookUrl:
+        'https://k9p2m8x1q0.execute-api.eu-central-1.amazonaws.com/v1/hooks/berlin-mitte/wh_8f3a9c21d4e7b019c8a72615f4e3d2c1b0a9f8e7d6c5b4a3',
+      iotEndpoint: 'a1xi3dcb2q0mbz-ats.iot.eu-central-1.amazonaws.com',
+      iotTopic: 'pos420/webhooks/berlin-mitte',
+      clientPrefix: 'pos-berlin-mitte',
+      region: 'eu-central-1',
+      keyCount: 1,
+    },
+    {
+      channelId: 'munich-west',
+      channelResourceId: 'res_ch_2',
+      secretResourceId: 'res_sec_2',
+      hookSecret: 'wh_1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f7081',
+      webhookUrl:
+        'https://k9p2m8x1q0.execute-api.eu-central-1.amazonaws.com/v1/hooks/munich-west/wh_1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f7081',
+      iotEndpoint: 'a1xi3dcb2q0mbz-ats.iot.eu-central-1.amazonaws.com',
+      iotTopic: 'pos420/webhooks/munich-west',
+      clientPrefix: 'pos-munich-west',
+      region: 'eu-central-1',
+      keyCount: 2,
+    },
+  ],
+  securityWarnings: [
+    {
+      id: 'policy:AllowAllIoT',
+      kind: 'wildcard-iot-policy',
+      resourceName: 'AllowAllIoT',
+      resourceId: 'AllowAllIoT',
+      severity: 'high',
+      detail:
+        'IoT Policy "AllowAllIoT" grants wildcard Action "*" on Resource "*" (allows any device cert to publish/subscribe to all topics).',
+    },
+  ],
+};
+
+export const DUMMY_IOT_DEVICE_KEYS = [
+  {
+    channelId: 'berlin-mitte',
+    userName: 'iot-berlin-mitte',
+    region: 'eu-central-1',
+    iotEndpoint: 'a1xi3dcb2q0mbz-ats.iot.eu-central-1.amazonaws.com',
+    iotTopic: 'pos420/webhooks/berlin-mitte',
+    clientPrefix: 'pos-berlin-mitte',
+    webhookUrl:
+      'https://k9p2m8x1q0.execute-api.eu-central-1.amazonaws.com/v1/hooks/berlin-mitte/wh_8f3a9c21d4e7b019c8a72615f4e3d2c1b0a9f8e7d6c5b4a3',
+    policyName: 'Pos420IotWebhookSubscribe',
+    createdAt: '2026-11-15 09:00',
+    lastUsedAt: '2026-12-12 08:10',
+    accessKeys: [
+      {
+        accessKeyId: 'AKIAIOTPOS0001EXAMPL',
+        status: 'Active',
+        createDate: '2026-11-15 09:00',
+        lastUsedDate: '2026-12-12 08:10',
+      },
+    ],
+  },
+];

@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Cloud, Cpu, Database, Globe, KeyRound, Lock, Mail, Shield, Unlock, X } from 'lucide-react';
+import { Cloud, Cpu, Database, Globe, KeyRound, Lock, Mail, Radio, Shield, Unlock, X } from 'lucide-react';
 import { api } from './api';
 import { AccountsView } from './components/AccountsView';
 import { Ec2InstancesView } from './components/Ec2InstancesView';
 import { Ec2View } from './components/Ec2View';
+import { IotWebhooksView } from './components/IotWebhooksView';
 import { Route53View } from './components/Route53View';
 import { S3View } from './components/S3View';
 import { SesView } from './components/SesView';
@@ -15,6 +16,7 @@ const NAV_ITEMS: { id: NavSection; label: string; icon: React.ReactNode }[] = [
   { id: 'ec2', label: 'EC2 Security Groups', icon: <Shield size={16} /> },
   { id: 's3', label: 'S3 Buckets', icon: <Database size={16} /> },
   { id: 'ses', label: 'Amazon SES', icon: <Mail size={16} /> },
+  { id: 'iot-webhooks', label: 'IoT Webhooks', icon: <Radio size={16} /> },
   { id: 'accounts', label: 'AWS Accounts', icon: <KeyRound size={16} /> },
 ];
 
@@ -24,6 +26,7 @@ const TITLES: Record<NavSection, string> = {
   ec2: 'EC2 Security Groups',
   s3: 'S3 Buckets & Objects',
   ses: 'Amazon SES Identities (Domains & Email Addresses)',
+  'iot-webhooks': 'IoT Webhooks (API Gateway -> AWS IoT Core WebSockets)',
   accounts: 'AWS Credential Profiles',
 };
 
@@ -441,6 +444,8 @@ export function App() {
             <Ec2View account={activeAccount} onError={showError} onSuccess={showSuccess} />
           ) : section === 'ses' ? (
             <SesView account={activeAccount} onError={showError} onSuccess={showSuccess} />
+          ) : section === 'iot-webhooks' ? (
+            <IotWebhooksView account={activeAccount} onError={showError} onSuccess={showSuccess} />
           ) : (
             <S3View account={activeAccount} onError={showError} onSuccess={showSuccess} />
           )}

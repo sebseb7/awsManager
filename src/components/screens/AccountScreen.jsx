@@ -29,6 +29,8 @@ const AccountScreen = ({
             setScreen('s3-buckets');
           } else if (selectedResource?.id === 'ses') {
             setScreen('ses-identities');
+          } else if (selectedResource?.id === 'iot-webhooks') {
+            setScreen('iot-webhooks');
           } else {
             setScreen('zone');
           }
