@@ -1,6 +1,6 @@
 [package]
 name = "awsmanager"
-version = "2.8.0"
+version = "2.9.0"
 description = "Desktop UI for managing AWS Route53, EC2 Security Groups, S3 Buckets, and AWS Profiles"
 authors = ["sebseb7"]
 edition = "2021"
