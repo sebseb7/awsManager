@@ -14,134 +14,6 @@ export const VAULT_DISPLAY_PATH = '~/.awsmanager/auth.enc.json';
 let sessionPin = null;
 let sessionCache = null; // { pin, vaultMac, profiles }
 
-const readLegacyAwsConfigRegions = () => {
-  const regions = {};
-  let defaultRegion = null;
-  try {
-    const configPath = join(homedir(), '.aws', 'config');
-    if (!existsSync(configPath)) return { regions, defaultRegion };
-    const content = readFileSync(configPath, 'utf8');
-    let currentProfile = null;
-    for (const rawLine of content.split(/\r?\n/)) {
-      const line = rawLine.trim();
-      if (!line || line.startsWith('#') || line.startsWith(';')) continue;
-      if (line.startsWith('[') && line.endsWith(']')) {
-        const inner = line.slice(1, -1).trim();
-        if (inner === 'default') {
-          currentProfile = 'default';
-        } else {
-          const match = inner.match(/^profile\s+(.+)$/);
-          currentProfile = match ? match[1].trim() : null;
-        }
-        continue;
-      }
-      const kv = line.match(/^([a-zA-Z0-9_-]+)\s*=\s*(.*)$/);
-      if (currentProfile && kv && kv[1] === 'region') {
-        const reg = kv[2].trim();
-        if (reg) {
-          if (currentProfile === 'default') defaultRegion = reg;
-          regions[currentProfile] = reg;
-        }
-      }
-    }
-  } catch {
-    // ignore
-  }
-  return { regions, defaultRegion };
-};
-
-const readLegacyAwsCredentials = () => {
-  const profiles = [];
-  try {
-    const credPath = join(homedir(), '.aws', 'credentials');
-    if (!existsSync(credPath)) return profiles;
-    const content = readFileSync(credPath, 'utf8');
-    const { regions: configRegions, defaultRegion } = readLegacyAwsConfigRegions();
-    let currentName = null;
-    let currentKv = {};
-
-    const flush = () => {
-      if (currentName) {
-        const ak = currentKv.aws_access_key_id || '';
-        const sk = currentKv.aws_secret_access_key || '';
-        if (ak && sk) {
-          const region =
-            configRegions[currentName] || currentKv.region || defaultRegion || DEFAULT_REGION;
-          profiles.push({
-            profile: currentName,
-            region,
-            accessKeyId: ak,
-            secretAccessKey: sk,
-            sessionToken: currentKv.aws_session_token || '',
-          });
-        }
-      }
-    };
-
-    for (const rawLine of content.split(/\r?\n/)) {
-      const line = rawLine.trim();
-      if (!line || line.startsWith('#') || line.startsWith(';')) continue;
-      if (line.startsWith('[') && line.endsWith(']') && line.length >= 3) {
-        flush();
-        currentName = line.slice(1, -1).trim() || null;
-        currentKv = {};
-        continue;
-      }
-      const kv = line.match(/^([a-zA-Z0-9_-]+)\s*=\s*(.*)$/);
-      if (kv) {
-        currentKv[kv[1]] = kv[2].trim();
-      }
-    }
-    flush();
-  } catch {
-    // ignore
-  }
-  return profiles;
-};
-
-const reconcileWithLegacyAws = (storedList) => {
-  const { regions: configRegions, defaultRegion } = readLegacyAwsConfigRegions();
-  const legacyCreds = readLegacyAwsCredentials();
-  let changed = false;
-
-  for (const item of storedList) {
-    const targetRegion = configRegions[item.profile] || defaultRegion;
-    if (
-      targetRegion &&
-      (!item.region || item.region === DEFAULT_REGION) &&
-      targetRegion !== DEFAULT_REGION
-    ) {
-      item.region = targetRegion;
-      changed = true;
-    }
-  }
-
-  for (const leg of legacyCreds) {
-    const existing = storedList.find((p) => p.profile === leg.profile);
-    if (existing) {
-      if (!existing.accessKeyId || !existing.secretAccessKey) {
-        existing.accessKeyId = leg.accessKeyId;
-        existing.secretAccessKey = leg.secretAccessKey;
-        existing.sessionToken = leg.sessionToken;
-        changed = true;
-      }
-    } else {
-      storedList.push(leg);
-      changed = true;
-    }
-  }
-
-  return changed;
-};
-
-const isDefaultVaultLocation = (vaultDir) => {
-  return (
-    !vaultDir &&
-    !process.env.AWSMANAGER_DIR &&
-    !process.env.AWS_DOMAIN_MANAGER_DIR
-  );
-};
-
 const getVaultPaths = (vaultDir) => {
   const customEnvDir =
     (process.env.AWSMANAGER_DIR && process.env.AWSMANAGER_DIR.trim()) ||
@@ -449,9 +321,7 @@ export const unlockWithPin = (pin, vaultDir) => {
   let vault = readVaultFile(resolved.readPath);
   const { stored, saltBuffer, usedLegacyCrypto } = decryptProfilesFromVault(vault, validPin);
 
-  const reconciled = isDefaultVaultLocation(vaultDir) ? reconcileWithLegacyAws(stored) : false;
-
-  if (reconciled || resolved.isLegacyPath || usedLegacyCrypto) {
+  if (resolved.isLegacyPath || usedLegacyCrypto) {
     vault = encryptProfilesToVault(stored, validPin, saltBuffer);
     writeVaultFile(paths, vault);
   }
@@ -542,9 +412,6 @@ export const addAwsProfile = (accountData, vaultDir, pinOverride) => {
         sessionToken,
       },
     ];
-    if (isDefaultVaultLocation(vaultDir)) {
-      reconcileWithLegacyAws(stored);
-    }
     const vault = encryptProfilesToVault(stored, validPin, null);
     writeVaultFile(paths, vault);
     sessionPin = validPin;
@@ -666,11 +533,15 @@ export const removeAwsProfile = (profileName, vaultDir, pinOverride) => {
   const existingVault = readVaultFile(resolved.readPath);
   const { stored, saltBuffer } = decryptProfilesFromVault(existingVault, activePin);
 
-  const remaining = stored.filter((p) => p.profile !== profileName);
+  const target = String(profileName || '').trim();
+  const remaining = stored.filter((p) => String(p.profile || '').trim() !== target);
   if (remaining.length === 0) {
     try {
       if (existsSync(paths.vaultFile)) {
         unlinkSync(paths.vaultFile);
+      }
+      if (paths.legacyVaultFile && existsSync(paths.legacyVaultFile)) {
+        unlinkSync(paths.legacyVaultFile);
       }
       if (resolved.isLegacyPath && existsSync(resolved.readPath)) {
         unlinkSync(resolved.readPath);

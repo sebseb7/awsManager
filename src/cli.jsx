@@ -1644,6 +1644,11 @@ const CLI = () => {
       encryptMessage: 'n',
       kmsKeyArn: '',
       ensureBucketPolicy: 'y',
+      forwardEnabled: 'n',
+      forwardTo: '',
+      forwardFrom: '',
+      forwardSubjectPrefix: '',
+      forwardDeleteFromS3: 'y',
     });
     setShowReceivingRuleForm(true);
   };
@@ -1652,6 +1657,7 @@ const CLI = () => {
     const rule = sesReceiptRules[selectedReceivingIndex];
     if (!rule || !selectedSesRuleSet) return;
     const s3 = rule.s3Action;
+    const fwd = rule.forwardAction;
     setError(null);
     setStatusMessage(null);
     setReceivingRuleFormMode('edit');
@@ -1668,6 +1674,11 @@ const CLI = () => {
       iamRoleArn: s3?.iamRoleArn || '',
       topicArn: s3?.topicArn || '',
       ensureBucketPolicy: 'n',
+      forwardEnabled: fwd ? 'y' : 'n',
+      forwardTo: (fwd?.forwardTo || []).join(', '),
+      forwardFrom: fwd?.forwardFrom || '',
+      forwardSubjectPrefix: fwd?.subjectPrefix || '',
+      forwardDeleteFromS3: fwd ? (fwd.deleteAfterForward ? 'y' : 'n') : 'y',
     });
     setShowReceivingRuleForm(true);
   };
@@ -1684,6 +1695,11 @@ const CLI = () => {
     setError(null);
     try {
       const recipients = String(receivingRuleFormData.recipients || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const forwardEnabled = parseBoolFlag(receivingRuleFormData.forwardEnabled, false);
+      const forwardTo = String(receivingRuleFormData.forwardTo || '')
         .split(',')
         .map((s) => s.trim())
         .filter(Boolean);
@@ -1706,6 +1722,15 @@ const CLI = () => {
         iamRoleArn: receivingRuleFormData.iamRoleArn || '',
         topicArn: receivingRuleFormData.topicArn || '',
         ensureBucketPolicy: parseBoolFlag(receivingRuleFormData.ensureBucketPolicy, false),
+        forwardEnabled,
+        forwardTo: forwardEnabled ? forwardTo : [],
+        forwardFrom: forwardEnabled ? receivingRuleFormData.forwardFrom || '' : '',
+        forwardSubjectPrefix: forwardEnabled
+          ? receivingRuleFormData.forwardSubjectPrefix || ''
+          : '',
+        forwardDeleteFromS3: forwardEnabled
+          ? parseBoolFlag(receivingRuleFormData.forwardDeleteFromS3, false)
+          : false,
       };
       const msg =
         receivingRuleFormMode === 'edit'

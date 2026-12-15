@@ -9,6 +9,7 @@ import {
   Lock,
   Plus,
   RefreshCw,
+  Send,
   ShieldCheck,
   Trash2,
   X,
@@ -46,10 +47,16 @@ interface RuleFormState {
   iamRoleArn: string;
   topicArn: string;
   ensureBucketPolicy: boolean;
+  forwardEnabled: boolean;
+  forwardTo: string[];
+  forwardToDraft: string;
+  forwardFrom: string;
+  forwardSubjectPrefix: string;
+  forwardDeleteFromS3: boolean;
   otherActionTypes: string[];
 }
 
-const makeEmptyRuleForm = (defaultBucket: string): RuleFormState => ({
+const makeEmptyRuleForm = (defaultBucket: string, defaultForwardFrom: string): RuleFormState => ({
   mode: 'create',
   name: '',
   enabled: true,
@@ -65,6 +72,12 @@ const makeEmptyRuleForm = (defaultBucket: string): RuleFormState => ({
   iamRoleArn: '',
   topicArn: '',
   ensureBucketPolicy: true,
+  forwardEnabled: false,
+  forwardTo: [],
+  forwardToDraft: '',
+  forwardFrom: defaultForwardFrom,
+  forwardSubjectPrefix: '',
+  forwardDeleteFromS3: true,
   otherActionTypes: [],
 });
 
@@ -93,6 +106,20 @@ export const SesReceivingView: React.FC<Props> = ({
   const verifiedDomains = identities
     .filter((i) => i.identityType === 'DOMAIN')
     .map((i) => i.identityName);
+
+  const verifiedSenderSuggestions = Array.from(
+    new Set([
+      ...identities
+        .filter((i) => i.identityType === 'EMAIL_ADDRESS' && i.verificationStatus === 'SUCCESS')
+        .map((i) => i.identityName),
+      ...identities
+        .filter((i) => i.identityType === 'DOMAIN' && i.verificationStatus === 'SUCCESS')
+        .map((i) => `forward@${i.identityName}`),
+      ...verifiedDomains.map((dom) => `forward@${dom}`),
+    ])
+  ).slice(0, 6);
+
+  const defaultForwardFrom = verifiedSenderSuggestions[0] || '';
 
   const loadRuleSetDetail = async (setName: string) => {
     if (!setName) {
@@ -202,11 +229,12 @@ export const SesReceivingView: React.FC<Props> = ({
 
   const openCreateRuleModal = () => {
     const defaultBucket = buckets[0]?.name || '';
-    setRuleForm(makeEmptyRuleForm(defaultBucket));
+    setRuleForm(makeEmptyRuleForm(defaultBucket, defaultForwardFrom));
   };
 
   const openEditRuleModal = (rule: SesReceiptRule) => {
     const s3 = rule.s3Action;
+    const fwd = rule.forwardAction;
     const bucketName = s3?.bucketName || buckets[0]?.name || '';
     const knownBucket = buckets.some((b) => b.name === bucketName);
     setRuleForm({
@@ -225,6 +253,12 @@ export const SesReceivingView: React.FC<Props> = ({
       iamRoleArn: s3?.iamRoleArn || '',
       topicArn: s3?.topicArn || '',
       ensureBucketPolicy: false,
+      forwardEnabled: Boolean(fwd),
+      forwardTo: [...(fwd?.forwardTo || [])],
+      forwardToDraft: '',
+      forwardFrom: fwd?.forwardFrom || defaultForwardFrom,
+      forwardSubjectPrefix: fwd?.subjectPrefix || '',
+      forwardDeleteFromS3: fwd ? Boolean(fwd.deleteAfterForward) : true,
       otherActionTypes: [...(rule.otherActionTypes || [])],
     });
   };
@@ -261,6 +295,35 @@ export const SesReceivingView: React.FC<Props> = ({
     });
   };
 
+  const addForwardToForm = (rawValue: string) => {
+    if (!ruleForm) return;
+    const parts = rawValue
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (parts.length === 0) return;
+
+    const nextTargets = [...ruleForm.forwardTo];
+    for (const part of parts) {
+      if (!nextTargets.some((existing) => existing.toLowerCase() === part.toLowerCase())) {
+        nextTargets.push(part);
+      }
+    }
+    setRuleForm({
+      ...ruleForm,
+      forwardTo: nextTargets,
+      forwardToDraft: '',
+    });
+  };
+
+  const removeForwardFromForm = (email: string) => {
+    if (!ruleForm) return;
+    setRuleForm({
+      ...ruleForm,
+      forwardTo: ruleForm.forwardTo.filter((r) => r !== email),
+    });
+  };
+
   const handleApplyBucketPolicy = async () => {
     if (!ruleForm || !ruleForm.bucketName.trim()) {
       onError('Select or enter an S3 bucket name first.');
@@ -270,6 +333,8 @@ export const SesReceivingView: React.FC<Props> = ({
     try {
       const msg = await api.ensureSesS3BucketPolicy(account.profile, ruleForm.bucketName.trim());
       onSuccess(msg);
+      const refreshedBuckets = await api.listBuckets(account.profile).catch(() => buckets);
+      setBuckets(refreshedBuckets);
     } catch (err) {
       onError(String(err));
     } finally {
@@ -291,6 +356,19 @@ export const SesReceivingView: React.FC<Props> = ({
         ]
       : ruleForm.recipients;
 
+    const pendingForwardTo = ruleForm.forwardToDraft.trim()
+      ? [
+          ...ruleForm.forwardTo,
+          ...ruleForm.forwardToDraft
+            .split(',')
+            .map((s) => s.trim())
+            .filter(
+              (s) =>
+                s && !ruleForm.forwardTo.some((existing) => existing.toLowerCase() === s.toLowerCase())
+            ),
+        ]
+      : ruleForm.forwardTo;
+
     setLoading(true);
     try {
       const payload = {
@@ -306,6 +384,13 @@ export const SesReceivingView: React.FC<Props> = ({
         iamRoleArn: ruleForm.iamRoleArn.trim() || undefined,
         topicArn: ruleForm.topicArn.trim() || undefined,
         ensureBucketPolicy: ruleForm.ensureBucketPolicy,
+        forwardEnabled: ruleForm.forwardEnabled,
+        forwardTo: ruleForm.forwardEnabled ? pendingForwardTo : undefined,
+        forwardFrom: ruleForm.forwardEnabled ? ruleForm.forwardFrom.trim() || undefined : undefined,
+        forwardSubjectPrefix: ruleForm.forwardEnabled
+          ? ruleForm.forwardSubjectPrefix.trim() || undefined
+          : undefined,
+        forwardDeleteFromS3: ruleForm.forwardEnabled ? ruleForm.forwardDeleteFromS3 : undefined,
       };
       const msg =
         ruleForm.mode === 'edit'
@@ -313,7 +398,7 @@ export const SesReceivingView: React.FC<Props> = ({
           : await api.createSesReceiptRule(account.profile, selectedSetName, payload);
       setRuleForm(null);
       onSuccess(msg);
-      await loadRuleSetDetail(selectedSetName);
+      await loadAll(selectedSetName);
     } catch (err) {
       onError(String(err));
     } finally {
@@ -393,7 +478,9 @@ export const SesReceivingView: React.FC<Props> = ({
       rule.name.toLowerCase().includes(query) ||
       rule.recipients.some((r) => r.toLowerCase().includes(query)) ||
       (rule.s3Action?.bucketName || '').toLowerCase().includes(query) ||
-      (rule.s3Action?.objectKeyPrefix || '').toLowerCase().includes(query)
+      (rule.s3Action?.objectKeyPrefix || '').toLowerCase().includes(query) ||
+      (rule.forwardAction?.forwardTo || []).some((f) => f.toLowerCase().includes(query)) ||
+      (rule.forwardAction?.forwardFrom || '').toLowerCase().includes(query)
     );
   });
 
@@ -480,7 +567,7 @@ export const SesReceivingView: React.FC<Props> = ({
           <div className="toolbar-group">
             <input
               className="search-input"
-              placeholder="Filter rules, recipients, or S3 buckets..."
+              placeholder="Filter rules, recipients, S3 buckets, or forward targets..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -540,7 +627,7 @@ export const SesReceivingView: React.FC<Props> = ({
                   <th>Rule Name</th>
                   <th>Status</th>
                   <th>Recipient Conditions</th>
-                  <th>S3 Bucket Delivery</th>
+                  <th>S3 Delivery &amp; Forwarding</th>
                   <th>Security</th>
                   <th style={{ textAlign: 'right' }}>Actions</th>
                 </tr>
@@ -609,41 +696,81 @@ export const SesReceivingView: React.FC<Props> = ({
                         )}
                       </td>
                       <td>
-                        {s3 ? (
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                              <Database size={13} color="var(--accent)" />
-                              <span className="mono" style={{ fontWeight: 600 }}>
-                                {s3.bucketName}
-                              </span>
-                              {s3.objectKeyPrefix && (
-                                <span
-                                  className="badge mono"
-                                  style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}
-                                >
-                                  <FolderOpen size={11} /> {s3.objectKeyPrefix}
+                        {s3 || rule.forwardAction ? (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                            {s3 && (
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                <Database size={13} color="var(--accent)" />
+                                <span className="mono" style={{ fontWeight: 600 }}>
+                                  {s3.bucketName}
                                 </span>
-                              )}
-                              {s3.kmsKeyArn && (
+                                {s3.objectKeyPrefix && (
+                                  <span
+                                    className="badge mono"
+                                    style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                                  >
+                                    <FolderOpen size={11} /> {s3.objectKeyPrefix}
+                                  </span>
+                                )}
+                                {s3.kmsKeyArn && (
+                                  <span
+                                    className="badge badge-green"
+                                    title={`KMS Encrypted: ${s3.kmsKeyArn}`}
+                                    style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                                  >
+                                    <Lock size={10} /> KMS
+                                  </span>
+                                )}
+                                {s3.iamRoleArn && (
+                                  <span className="badge badge-blue" title={s3.iamRoleArn}>
+                                    IAM Role
+                                  </span>
+                                )}
+                                {s3.topicArn && (
+                                  <span className="badge badge-type" title={s3.topicArn}>
+                                    SNS
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                            {rule.forwardAction && (
+                              <div
+                                style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}
+                                title={`Lambda: ${rule.forwardAction.functionName}${rule.forwardAction.forwardFrom ? ` · From: ${rule.forwardAction.forwardFrom}` : ''}`}
+                              >
                                 <span
                                   className="badge badge-green"
-                                  title={`KMS Encrypted: ${s3.kmsKeyArn}`}
-                                  style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                                  style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
                                 >
-                                  <Lock size={10} /> KMS
+                                  <Send size={10} /> Forward
                                 </span>
-                              )}
-                              {s3.iamRoleArn && (
-                                <span className="badge badge-blue" title={s3.iamRoleArn}>
-                                  IAM Role
-                                </span>
-                              )}
-                              {s3.topicArn && (
-                                <span className="badge badge-type" title={s3.topicArn}>
-                                  SNS
-                                </span>
-                              )}
-                            </div>
+                                {rule.forwardAction.forwardTo.length > 0 ? (
+                                  rule.forwardAction.forwardTo.map((dest) => (
+                                    <span key={dest} className="badge badge-blue mono">
+                                      {dest}
+                                    </span>
+                                  ))
+                                ) : (
+                                  <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                                    {rule.forwardAction.functionName}
+                                  </span>
+                                )}
+                                {rule.forwardAction.subjectPrefix && (
+                                  <span className="badge mono" style={{ fontSize: 11 }}>
+                                    {rule.forwardAction.subjectPrefix}
+                                  </span>
+                                )}
+                                {rule.forwardAction.deleteAfterForward && (
+                                  <span
+                                    className="badge badge-type"
+                                    style={{ fontSize: 11 }}
+                                    title="Raw email is deleted from S3 immediately after forwarding succeeds"
+                                  >
+                                    Auto-delete S3
+                                  </span>
+                                )}
+                              </div>
+                            )}
                             {rule.otherActionTypes.length > 0 && (
                               <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                                 + {rule.otherActionTypes.join(', ')}
@@ -920,7 +1047,11 @@ export const SesReceivingView: React.FC<Props> = ({
                     onClick={handleApplyBucketPolicy}
                   >
                     <ShieldCheck size={12} />{' '}
-                    {applyingBucketPolicy ? 'Applying Policy...' : 'Apply SES Bucket Policy'}
+                    {applyingBucketPolicy
+                      ? 'Creating / Applying...'
+                      : buckets.some((b) => b.name === ruleForm.bucketName.trim())
+                        ? 'Apply SES Bucket Policy'
+                        : 'Create Bucket & Apply Policy'}
                   </button>
                 </div>
                 <div className="field-row">
@@ -932,7 +1063,12 @@ export const SesReceivingView: React.FC<Props> = ({
                         value={ruleForm.bucketName}
                         onChange={(e) => {
                           if (e.target.value === '__custom__') {
-                            setRuleForm({ ...ruleForm, useCustomBucket: true, bucketName: '' });
+                            setRuleForm({
+                              ...ruleForm,
+                              useCustomBucket: true,
+                              bucketName: '',
+                              ensureBucketPolicy: true,
+                            });
                           } else {
                             setRuleForm({ ...ruleForm, bucketName: e.target.value });
                           }
@@ -944,17 +1080,41 @@ export const SesReceivingView: React.FC<Props> = ({
                             {b.name}
                           </option>
                         ))}
-                        <option value="__custom__">Custom bucket name...</option>
+                        <option value="__custom__">+ Create / enter new bucket name...</option>
                       </select>
                     ) : (
                       <div style={{ display: 'flex', gap: 6 }}>
                         <input
                           style={{ flex: 1 }}
-                          placeholder="acme-inbound-mail"
+                          placeholder="my-domain-ses-inbound-tmp"
                           value={ruleForm.bucketName}
-                          onChange={(e) => setRuleForm({ ...ruleForm, bucketName: e.target.value })}
+                          onChange={(e) =>
+                            setRuleForm({
+                              ...ruleForm,
+                              bucketName: e.target.value,
+                              ensureBucketPolicy:
+                                ruleForm.ensureBucketPolicy ||
+                                !buckets.some((b) => b.name === e.target.value.trim()),
+                            })
+                          }
                           required
                         />
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          title="Generate a globally unique S3 bucket name"
+                          onClick={() => {
+                            const suffix = Math.random().toString(36).slice(2, 8);
+                            const reg = (account.region || 'us-east-1').toLowerCase();
+                            setRuleForm({
+                              ...ruleForm,
+                              bucketName: `ses-inbound-${reg}-${suffix}`,
+                              ensureBucketPolicy: true,
+                            });
+                          }}
+                        >
+                          Unique Name
+                        </button>
                         {buckets.length > 0 && (
                           <button
                             type="button"
@@ -994,7 +1154,8 @@ export const SesReceivingView: React.FC<Props> = ({
                     }
                   />
                   <span>
-                    Ensure S3 bucket policy allows Amazon SES writes (<code className="mono">AllowSESPuts</code>)
+                    Create S3 bucket in <code className="mono">{account.region || 'us-east-1'}</code> if
+                    missing &amp; ensure policy allows Amazon SES writes (<code className="mono">AllowSESPuts</code>)
                   </span>
                 </label>
 
@@ -1038,9 +1199,151 @@ export const SesReceivingView: React.FC<Props> = ({
 
                 {ruleForm.mode === 'edit' && ruleForm.otherActionTypes.length > 0 && (
                   <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                    Note: Existing non-S3 actions ({ruleForm.otherActionTypes.join(', ')}) on this
+                    Note: Existing other actions ({ruleForm.otherActionTypes.join(', ')}) on this
                     rule will be preserved.
                   </p>
+                )}
+              </div>
+
+              <div className="keys-section" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                  <strong style={{ fontSize: 13 }}>
+                    4. External Email Forwarding (Auto-Managed AWS Lambda)
+                  </strong>
+                  <span className="badge badge-type">Optional</span>
+                </div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+                  <input
+                    type="checkbox"
+                    checked={ruleForm.forwardEnabled}
+                    onChange={(e) =>
+                      setRuleForm({ ...ruleForm, forwardEnabled: e.target.checked })
+                    }
+                  />
+                  <span>
+                    Forward received emails to external email address(es) outside AWS
+                  </span>
+                </label>
+
+                {ruleForm.forwardEnabled && (
+                  <>
+                    <div className="field">
+                      <label>Forward Destination Email(s)</label>
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <input
+                          style={{ flex: 1 }}
+                          placeholder="you@gmail.com, team@outlook.com"
+                          value={ruleForm.forwardToDraft}
+                          onChange={(e) =>
+                            setRuleForm({ ...ruleForm, forwardToDraft: e.target.value })
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              addForwardToForm(ruleForm.forwardToDraft);
+                            }
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={() => addForwardToForm(ruleForm.forwardToDraft)}
+                        >
+                          <Plus size={13} /> Add Target
+                        </button>
+                      </div>
+                      {ruleForm.forwardTo.length > 0 && (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+                          {ruleForm.forwardTo.map((dest) => (
+                            <span
+                              key={dest}
+                              className="badge badge-green mono"
+                              style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                            >
+                              {dest}
+                              <button
+                                type="button"
+                                aria-label={`Remove forward target ${dest}`}
+                                onClick={() => removeForwardFromForm(dest)}
+                                style={{
+                                  background: 'transparent',
+                                  border: 'none',
+                                  color: 'inherit',
+                                  cursor: 'pointer',
+                                  display: 'inline-flex',
+                                }}
+                              >
+                                <X size={11} />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="field-row">
+                      <div className="field">
+                        <label>Verified SES From Address</label>
+                        <input
+                          placeholder="forward@example.com"
+                          value={ruleForm.forwardFrom}
+                          onChange={(e) =>
+                            setRuleForm({ ...ruleForm, forwardFrom: e.target.value })
+                          }
+                          required={ruleForm.forwardEnabled}
+                        />
+                        {verifiedSenderSuggestions.length > 0 && (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
+                            <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                              Quick fill:
+                            </span>
+                            {verifiedSenderSuggestions.map((addr) => (
+                              <button
+                                key={addr}
+                                type="button"
+                                className="btn btn-sm mono"
+                                onClick={() => setRuleForm({ ...ruleForm, forwardFrom: addr })}
+                              >
+                                {addr}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      <div className="field">
+                        <label>Subject Prefix (optional)</label>
+                        <input
+                          placeholder="[Fwd]"
+                          maxLength={64}
+                          value={ruleForm.forwardSubjectPrefix}
+                          onChange={(e) =>
+                            setRuleForm({ ...ruleForm, forwardSubjectPrefix: e.target.value })
+                          }
+                        />
+                      </div>
+                    </div>
+
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+                      <input
+                        type="checkbox"
+                        checked={ruleForm.forwardDeleteFromS3}
+                        onChange={(e) =>
+                          setRuleForm({ ...ruleForm, forwardDeleteFromS3: e.target.checked })
+                        }
+                      />
+                      <span>
+                        Delete raw email from S3 immediately after forwarding succeeds (use S3 only as temporary buffer)
+                      </span>
+                    </label>
+
+                    <p style={{ fontSize: 11.5, color: 'var(--text-muted)', margin: 0, lineHeight: 1.45 }}>
+                      Auto-provisions an isolated Node.js 22 Lambda (<code className="mono">awsmanager-ses-fwd-*</code>)
+                      and IAM role (<code className="mono">/ses-forwarder-roles/</code>) that reads the raw email from S3,
+                      rewrites <code className="mono">From:</code> to your verified SES sender (preserving <code className="mono">Reply-To:</code> and attachments),
+                      and relays via <code className="mono">ses:SendRawEmail</code>. External recipients require SES Production access
+                      (or verified email identities while in Sandbox).
+                    </p>
+                  </>
                 )}
               </div>
             </div>

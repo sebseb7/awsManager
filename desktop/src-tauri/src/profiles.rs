@@ -4,7 +4,6 @@ use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::hash_map::RandomState;
-use std::collections::HashMap;
 use std::fs;
 use std::hash::{BuildHasher, Hasher};
 use std::path::{Path, PathBuf};
@@ -111,12 +110,6 @@ struct VaultPaths {
     legacy_vault_file: Option<PathBuf>,
 }
 
-fn is_default_vault_location(custom_dir: Option<&Path>) -> bool {
-    custom_dir.is_none()
-        && std::env::var("AWSMANAGER_DIR").is_err()
-        && std::env::var("AWS_DOMAIN_MANAGER_DIR").is_err()
-}
-
 fn get_vault_paths(custom_dir: Option<&Path>) -> Result<VaultPaths, String> {
     let (vault_dir, legacy_vault_file) = if let Some(dir) = custom_dir {
         (dir.to_path_buf(), None)
@@ -172,154 +165,6 @@ fn resolve_read_vault_file(paths: &VaultPaths) -> Option<(&Path, bool)> {
     } else {
         None
     }
-}
-
-/// Read ~/.aws/config regions and ~/.aws/credentials profiles (if present) so existing user
-/// accounts or regions (e.g. eu-central-1) are preserved when encrypting into the PIN vault.
-fn read_legacy_aws_config_regions() -> (HashMap<String, String>, Option<String>) {
-    let mut regions = HashMap::new();
-    let mut default_region = None;
-    let Some(home) = dirs::home_dir() else {
-        return (regions, default_region);
-    };
-    let config_path = home.join(".aws").join("config");
-    let Ok(content) = fs::read_to_string(&config_path) else {
-        return (regions, default_region);
-    };
-
-    let mut current_profile: Option<String> = None;
-    for raw_line in content.lines() {
-        let line = raw_line.trim();
-        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
-            continue;
-        }
-        if line.starts_with('[') && line.ends_with(']') {
-            let inner = line[1..line.len() - 1].trim();
-            if inner == "default" {
-                current_profile = Some("default".to_string());
-            } else if let Some(rest) = inner.strip_prefix("profile") {
-                if rest.starts_with(char::is_whitespace) {
-                    let name = rest.trim();
-                    if !name.is_empty() {
-                        current_profile = Some(name.to_string());
-                    }
-                }
-            } else {
-                current_profile = None;
-            }
-            continue;
-        }
-        if let (Some(ref prof), Some((k, v))) = (&current_profile, line.split_once('=')) {
-            if k.trim() == "region" {
-                let reg = v.trim();
-                if !reg.is_empty() {
-                    if prof == "default" {
-                        default_region = Some(reg.to_string());
-                    }
-                    regions.insert(prof.clone(), reg.to_string());
-                }
-            }
-        }
-    }
-    (regions, default_region)
-}
-
-fn read_legacy_aws_credentials() -> Vec<StoredProfile> {
-    let Some(home) = dirs::home_dir() else {
-        return Vec::new();
-    };
-    let cred_path = home.join(".aws").join("credentials");
-    let Ok(content) = fs::read_to_string(&cred_path) else {
-        return Vec::new();
-    };
-    let (config_regions, default_region) = read_legacy_aws_config_regions();
-
-    let mut profiles = Vec::new();
-    let mut current_name: Option<String> = None;
-    let mut current_kv: HashMap<String, String> = HashMap::new();
-
-    let flush_profile = |name: Option<String>,
-                         kv: &HashMap<String, String>,
-                         out: &mut Vec<StoredProfile>| {
-        if let Some(prof_name) = name {
-            let ak = kv.get("aws_access_key_id").cloned().unwrap_or_default();
-            let sk = kv.get("aws_secret_access_key").cloned().unwrap_or_default();
-            if !ak.is_empty() && !sk.is_empty() {
-                let region = config_regions
-                    .get(&prof_name)
-                    .cloned()
-                    .or_else(|| kv.get("region").cloned())
-                    .or_else(|| default_region.clone())
-                    .unwrap_or_else(|| DEFAULT_REGION.to_string());
-                out.push(StoredProfile {
-                    profile: prof_name,
-                    region,
-                    access_key_id: ak,
-                    secret_access_key: sk,
-                    session_token: kv.get("aws_session_token").cloned().unwrap_or_default(),
-                });
-            }
-        }
-    };
-
-    for raw_line in content.lines() {
-        let line = raw_line.trim();
-        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
-            continue;
-        }
-        if line.starts_with('[') && line.ends_with(']') && line.len() >= 3 {
-            flush_profile(current_name.take(), &current_kv, &mut profiles);
-            current_kv.clear();
-            let inner = line[1..line.len() - 1].trim();
-            if !inner.is_empty() {
-                current_name = Some(inner.to_string());
-            }
-            continue;
-        }
-        if let Some((k, v)) = line.split_once('=') {
-            current_kv.insert(k.trim().to_string(), v.trim().to_string());
-        }
-    }
-    flush_profile(current_name.take(), &current_kv, &mut profiles);
-    profiles
-}
-
-/// Reconcile stored profiles with ~/.aws/config regions and any unmigrated ~/.aws/credentials profiles
-fn reconcile_with_legacy_aws(stored: &mut Vec<StoredProfile>) -> bool {
-    let (config_regions, default_region) = read_legacy_aws_config_regions();
-    let legacy_creds = read_legacy_aws_credentials();
-    let mut changed = false;
-
-    for item in stored.iter_mut() {
-        let target_region = config_regions
-            .get(&item.profile)
-            .cloned()
-            .or_else(|| default_region.clone());
-        if let Some(cfg_reg) = target_region {
-            if (item.region.trim().is_empty() || item.region == DEFAULT_REGION)
-                && cfg_reg != DEFAULT_REGION
-            {
-                item.region = cfg_reg;
-                changed = true;
-            }
-        }
-    }
-
-    for leg in legacy_creds {
-        if let Some(existing) = stored.iter_mut().find(|p| p.profile == leg.profile) {
-            if existing.access_key_id.trim().is_empty() || existing.secret_access_key.trim().is_empty() {
-                existing.access_key_id = leg.access_key_id;
-                existing.secret_access_key = leg.secret_access_key;
-                existing.session_token = leg.session_token;
-                changed = true;
-            }
-        } else {
-            stored.push(leg);
-            changed = true;
-        }
-    }
-
-    changed
 }
 
 pub fn validate_pin(pin: &str) -> Result<String, String> {
@@ -672,16 +517,9 @@ pub fn unlock_with_pin_in(pin: &str, custom_dir: Option<&Path>) -> Result<Vec<Aw
     };
 
     let mut vault = read_vault_file(read_path)?;
-    let (mut stored, salt, used_legacy_crypto) = decrypt_profiles_from_vault(&vault, &valid_pin)?;
+    let (stored, salt, used_legacy_crypto) = decrypt_profiles_from_vault(&vault, &valid_pin)?;
 
-    // In real app mode, reconcile region from ~/.aws/config and any unmigrated ~/.aws/credentials profiles
-    let reconciled = if is_default_vault_location(custom_dir) {
-        reconcile_with_legacy_aws(&mut stored)
-    } else {
-        false
-    };
-
-    if reconciled || is_legacy_path || used_legacy_crypto {
+    if is_legacy_path || used_legacy_crypto {
         if let Ok(updated_vault) = encrypt_profiles_to_vault(&stored, &valid_pin, Some(&salt)) {
             if write_vault_file(&paths, &updated_vault).is_ok() {
                 vault = updated_vault;
@@ -797,17 +635,13 @@ pub fn add_aws_profile_in(
             })?;
         let valid_pin = validate_pin(&raw_pin)?;
 
-        let mut stored = vec![StoredProfile {
+        let stored = vec![StoredProfile {
             profile: profile_name,
             region,
             access_key_id,
             secret_access_key,
             session_token,
         }];
-
-        if is_default_vault_location(custom_dir) {
-            let _ = reconcile_with_legacy_aws(&mut stored);
-        }
 
         let vault = encrypt_profiles_to_vault(&stored, &valid_pin, None)?;
         write_vault_file(&paths, &vault)?;
@@ -960,11 +794,17 @@ pub fn remove_aws_profile_in(
     let existing_vault = read_vault_file(&read_path)?;
     let (mut stored, salt, _) = decrypt_profiles_from_vault(&existing_vault, &active_pin)?;
 
-    stored.retain(|p| p.profile != profile_name);
+    let target = profile_name.trim();
+    stored.retain(|p| p.profile.trim() != target);
 
     if stored.is_empty() {
         if paths.vault_file.exists() {
             let _ = fs::remove_file(&paths.vault_file);
+        }
+        if let Some(ref legacy) = paths.legacy_vault_file {
+            if legacy.exists() {
+                let _ = fs::remove_file(legacy);
+            }
         }
         if is_legacy_path && read_path.exists() {
             let _ = fs::remove_file(&read_path);
@@ -1127,6 +967,64 @@ mod tests {
             derive_pin_hash_with_prefix(&master_key, &salt, CRYPTO_PREFIX_CURRENT);
         let stored_pin_hash = BASE64.decode(migrated_vault.pin_hash.trim()).unwrap();
         assert!(constant_time_eq(&expected_current_hash, &stored_pin_hash));
+
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_remove_profile_persists_across_relock_and_empty_vault() {
+        let _guard = lock_test_session();
+        let temp_dir = std::env::temp_dir().join(format!(
+            "awsmanager-remove-test-{}",
+            random_bytes_16()
+                .iter()
+                .map(|b| format!("{:02x}", b))
+                .collect::<String>()
+        ));
+        set_unlocked_session(None);
+
+        add_aws_profile_in(
+            AccountInput {
+                profile: "stdseb".to_string(),
+                region: Some("eu-central-1".to_string()),
+                access_key_id: "AKIAEXAMPLE00000GQIO".to_string(),
+                secret_access_key: Some("secretKeyForStdseb00000000000000000001".to_string()),
+                session_token: None,
+                pin: Some("482910".to_string()),
+            },
+            Some(&temp_dir),
+        )
+        .unwrap();
+
+        add_aws_profile_in(
+            AccountInput {
+                profile: "prod-aws".to_string(),
+                region: Some("eu-central-1".to_string()),
+                access_key_id: "AKIAEXAMPLE00000PROD".to_string(),
+                secret_access_key: Some("secretKeyForProd0000000000000000000002".to_string()),
+                session_token: None,
+                pin: None,
+            },
+            Some(&temp_dir),
+        )
+        .unwrap();
+
+        let after_remove = remove_aws_profile_in("stdseb", Some(&temp_dir)).unwrap();
+        assert_eq!(after_remove.len(), 1);
+        assert_eq!(after_remove[0].profile, "prod-aws");
+
+        // Relock and unlock -> removed profile must NOT return
+        lock_auth_session_in(Some(&temp_dir)).unwrap();
+        let unlocked = unlock_with_pin_in("482910", Some(&temp_dir)).unwrap();
+        assert_eq!(unlocked.len(), 1);
+        assert_eq!(unlocked[0].profile, "prod-aws");
+
+        // Removing final profile clears the vault completely
+        let after_final = remove_aws_profile_in("prod-aws", Some(&temp_dir)).unwrap();
+        assert!(after_final.is_empty());
+        assert!(!temp_dir.join("auth.enc.json").exists());
+        let final_status = get_auth_status_in(Some(&temp_dir)).unwrap();
+        assert!(!final_status.has_pin);
 
         let _ = fs::remove_dir_all(&temp_dir);
     }

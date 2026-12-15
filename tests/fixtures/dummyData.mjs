@@ -544,6 +544,15 @@ export const DUMMY_SES_RECEIPT_RULES = [
       iamRoleArn: '',
       topicArn: '',
     },
+    forwardAction: {
+      functionName: 'awsmanager-ses-fwd-amygdalaai-com-a1b2c3d4',
+      functionArn:
+        'arn:aws:lambda:eu-central-1:123456789012:function:awsmanager-ses-fwd-amygdalaai-com-a1b2c3d4',
+      forwardTo: ['founder@gmail.com'],
+      forwardFrom: 'alerts@example.com',
+      subjectPrefix: '[Acme]',
+      deleteAfterForward: true,
+    },
     otherActionTypes: [],
   },
   {
@@ -559,6 +568,7 @@ export const DUMMY_SES_RECEIPT_RULES = [
       iamRoleArn: '',
       topicArn: 'arn:aws:sns:eu-central-1:123456789012:ses-inbound',
     },
+    forwardAction: null,
     otherActionTypes: [],
   },
   {
@@ -574,6 +584,7 @@ export const DUMMY_SES_RECEIPT_RULES = [
       iamRoleArn: '',
       topicArn: '',
     },
+    forwardAction: null,
     otherActionTypes: ['SNSAction'],
   },
 ];

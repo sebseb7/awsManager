@@ -45,7 +45,13 @@ import {
   validateIotChannelId,
 } from '../src/services/iotWebhookService.js';
 import {
+  buildForwarderFunctionName,
+  buildSingleFileZip,
+  cleanForwardRecipients,
+  extractManagedForwarderName,
+  mergeForwarderRolePolicy,
   mergeSesBucketPolicy,
+  validateEmailAddress,
   validateSesName,
 } from '../src/services/sesReceivingService.js';
 import {
@@ -526,6 +532,65 @@ test('TUI: Amazon SES Email Receiving (Receipt Rule Sets & S3 Rules) screenshot'
   expect(thirdMerge.changed).toBe(true);
   expect(JSON.parse(thirdMerge.policyJson).Statement).toHaveLength(2);
 
+  // Verify Lambda forwarder naming, email validation, ZIP packaging, and role policy merging
+  const fnName = buildForwarderFunctionName('stdweed2b', 'amygdalaai.com');
+  expect(fnName.startsWith('awsmanager-ses-fwd-')).toBe(true);
+  expect(fnName.length).toBeLessThanOrEqual(64);
+  expect(fnName).toBe(buildForwarderFunctionName('stdweed2b', 'amygdalaai.com'));
+  expect(fnName).not.toBe(buildForwarderFunctionName('other-set', 'amygdalaai.com'));
+  expect(
+    extractManagedForwarderName(`arn:aws:lambda:eu-central-1:123456789012:function:${fnName}`)
+  ).toBe(fnName);
+  expect(
+    extractManagedForwarderName('arn:aws:lambda:eu-central-1:123456789012:function:my-custom-fn')
+  ).toBeNull();
+
+  expect(validateEmailAddress('  ops@gmail.com ', 'Forward')).toBe('ops@gmail.com');
+  expect(() => validateEmailAddress('bad-email', 'Forward')).toThrow();
+  expect(() => validateEmailAddress('a <b@c.com>', 'Forward')).toThrow();
+  expect(cleanForwardRecipients(['ops@gmail.com, TEAM@outlook.com', 'team@outlook.com'])).toEqual([
+    'ops@gmail.com',
+    'TEAM@outlook.com',
+  ]);
+
+  const zipBuf = buildSingleFileZip('index.mjs', 'export const handler = async () => ({});');
+  expect(zipBuf.subarray(0, 4)).toEqual(Buffer.from([0x50, 0x4b, 0x03, 0x04]));
+  expect(zipBuf.subarray(zipBuf.length - 22, zipBuf.length - 18)).toEqual(
+    Buffer.from([0x50, 0x4b, 0x05, 0x06])
+  );
+
+  const rolePol1 = mergeForwarderRolePolicy(
+    null,
+    'eu-central-1',
+    '123456789012',
+    'acme-inbound-mail',
+    'arn:aws:kms:eu-central-1:123456789012:alias/aws/ses',
+    false
+  );
+  const parsedRole1 = JSON.parse(rolePol1);
+  expect(parsedRole1.Statement).toHaveLength(4);
+  expect(parsedRole1.Statement[0].Resource).toEqual(['arn:aws:s3:::acme-inbound-mail/*']);
+  expect(parsedRole1.Statement[3].Resource).toEqual([
+    'arn:aws:kms:eu-central-1:123456789012:key/*',
+  ]);
+  const rolePol2 = mergeForwarderRolePolicy(
+    rolePol1,
+    'eu-central-1',
+    '123456789012',
+    'acme-backups-prod',
+    null,
+    true
+  );
+  const parsedRole2 = JSON.parse(rolePol2);
+  expect(parsedRole2.Statement).toHaveLength(5);
+  expect(parsedRole2.Statement[0].Resource).toEqual([
+    'arn:aws:s3:::acme-backups-prod/*',
+    'arn:aws:s3:::acme-inbound-mail/*',
+  ]);
+  expect(parsedRole2.Statement[3].Sid).toBe('S3DeleteInbound');
+  expect(parsedRole2.Statement[3].Action).toEqual(['s3:DeleteObject']);
+  expect(parsedRole2.Statement[3].Resource).toEqual(['arn:aws:s3:::acme-backups-prod/*']);
+
   const ansi = await renderInkToAnsi(
     <App
       {...BASE_TUI_PROPS}
@@ -546,6 +611,10 @@ test('TUI: Amazon SES Email Receiving (Receipt Rule Sets & S3 Rules) screenshot'
   expect(plain).toContain('acme-inbound-mail/amygdalaai.com/');
   expect(plain).toContain('mail.example.com');
   expect(plain).toContain('[KMS]');
+  expect(plain).toContain('S3 / Forward Destination');
+  expect(plain).toContain('Forward → founder@gmail.com');
+  expect(plain).toContain('(from alerts@example.com)');
+  expect(plain).toContain('[auto-del S3]');
 
   await screenshotAnsiTerminal(
     page,

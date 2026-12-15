@@ -48,6 +48,11 @@ const ReceiptRuleForm = ({ mode, ruleSetName, formData, setFormData, onSubmit, o
           'encryptMessage',
           'kmsKeyArn',
           'ensureBucketPolicy',
+          'forwardEnabled',
+          'forwardTo',
+          'forwardFrom',
+          'forwardSubjectPrefix',
+          'forwardDeleteFromS3',
         ]
       : [
           'name',
@@ -59,6 +64,11 @@ const ReceiptRuleForm = ({ mode, ruleSetName, formData, setFormData, onSubmit, o
           'encryptMessage',
           'kmsKeyArn',
           'ensureBucketPolicy',
+          'forwardEnabled',
+          'forwardTo',
+          'forwardFrom',
+          'forwardSubjectPrefix',
+          'forwardDeleteFromS3',
         ];
   const [activeIdx, setActiveIdx] = useState(0);
 
@@ -223,6 +233,76 @@ const ReceiptRuleForm = ({ mode, ruleSetName, formData, setFormData, onSubmit, o
         />
       </Box>
 
+      <Box>
+        <Text color={activeField === 'forwardEnabled' ? 'yellow' : 'cyan'}>
+          {activeField === 'forwardEnabled' ? '▸ ' : '  '}Forward Mail y/n:   {' '}
+        </Text>
+        <TextInput
+          value={formData.forwardEnabled ?? 'n'}
+          placeholder="y or n (auto Lambda)"
+          focus={activeField === 'forwardEnabled'}
+          showCursor
+          onChange={(v) => setField('forwardEnabled', v)}
+          onSubmit={handleFieldSubmit}
+        />
+      </Box>
+
+      <Box>
+        <Text color={activeField === 'forwardTo' ? 'yellow' : 'cyan'}>
+          {activeField === 'forwardTo' ? '▸ ' : '  '}Forward To (csv):   {' '}
+        </Text>
+        <TextInput
+          value={formData.forwardTo || ''}
+          placeholder="you@gmail.com, team@outlook.com"
+          focus={activeField === 'forwardTo'}
+          showCursor
+          onChange={(v) => setField('forwardTo', v)}
+          onSubmit={handleFieldSubmit}
+        />
+      </Box>
+
+      <Box>
+        <Text color={activeField === 'forwardFrom' ? 'yellow' : 'cyan'}>
+          {activeField === 'forwardFrom' ? '▸ ' : '  '}SES From Address:   {' '}
+        </Text>
+        <TextInput
+          value={formData.forwardFrom || ''}
+          placeholder="forward@example.com (verified SES)"
+          focus={activeField === 'forwardFrom'}
+          showCursor
+          onChange={(v) => setField('forwardFrom', v)}
+          onSubmit={handleFieldSubmit}
+        />
+      </Box>
+
+      <Box>
+        <Text color={activeField === 'forwardSubjectPrefix' ? 'yellow' : 'cyan'}>
+          {activeField === 'forwardSubjectPrefix' ? '▸ ' : '  '}Subj Prefix (opt):  {' '}
+        </Text>
+        <TextInput
+          value={formData.forwardSubjectPrefix || ''}
+          placeholder="[Fwd]"
+          focus={activeField === 'forwardSubjectPrefix'}
+          showCursor
+          onChange={(v) => setField('forwardSubjectPrefix', v)}
+          onSubmit={handleFieldSubmit}
+        />
+      </Box>
+
+      <Box>
+        <Text color={activeField === 'forwardDeleteFromS3' ? 'yellow' : 'cyan'}>
+          {activeField === 'forwardDeleteFromS3' ? '▸ ' : '  '}Delete S3 after y/n:{' '}
+        </Text>
+        <TextInput
+          value={formData.forwardDeleteFromS3 ?? 'y'}
+          placeholder="y or n"
+          focus={activeField === 'forwardDeleteFromS3'}
+          showCursor
+          onChange={(v) => setField('forwardDeleteFromS3', v)}
+          onSubmit={handleFieldSubmit}
+        />
+      </Box>
+
       <Box marginTop={1}>
         <Text dimColor>
           Tab/↑/↓ switch field, Enter next/submit, Esc cancel
@@ -355,7 +435,7 @@ const SesReceivingScreen = ({
             <Text bold>{'Rule Name'.padEnd(22)}</Text>
             <Text bold>{'Status'.padEnd(10)}</Text>
             <Text bold>{'Recipients'.padEnd(24)}</Text>
-            <Text bold>{'S3 Destination'.padEnd(38)}</Text>
+            <Text bold>{'S3 / Forward Destination'.padEnd(38)}</Text>
             <Text bold>{'TLS'.padEnd(10)}</Text>
             <Text bold>Scan</Text>
           </Box>
@@ -366,6 +446,7 @@ const SesReceivingScreen = ({
               rule.recipients && rule.recipients.length > 0 ? rule.recipients.join(', ') : '(All)';
             const recDisplay = recText.length > 22 ? `${recText.slice(0, 19)}...` : recText;
             const s3 = rule.s3Action;
+            const fwd = rule.forwardAction;
             const s3Raw = s3
               ? `${s3.bucketName}${s3.objectKeyPrefix ? '/' + s3.objectKeyPrefix : ''}${s3.kmsKeyArn ? ' [KMS]' : ''}`
               : (rule.otherActionTypes || []).join(', ') || '-';
@@ -374,23 +455,39 @@ const SesReceivingScreen = ({
               rule.name.length > 20 ? `${rule.name.slice(0, 17)}...` : rule.name;
 
             return (
-              <Box key={rule.name}>
-                <Text color={rowColor} bold={isSelected}>
-                  {isSelected ? '▸ ' : '  '}
-                  {String(idx + 1).padEnd(4)}
-                </Text>
-                <Text color={rowColor} bold={isSelected}>
-                  {nameDisplay.padEnd(22)}
-                </Text>
-                <Text color={isSelected ? 'cyan' : rule.enabled ? 'green' : 'yellow'}>
-                  {(rule.enabled ? 'Enabled' : 'Disabled').padEnd(10)}
-                </Text>
-                <Text color={rowColor}>{recDisplay.padEnd(24)}</Text>
-                <Text color={isSelected ? 'cyan' : 'blue'}>{s3Display.padEnd(38)}</Text>
-                <Text color={rowColor}>{(rule.tlsPolicy || 'Optional').padEnd(10)}</Text>
-                <Text color={isSelected ? 'cyan' : rule.scanEnabled ? 'green' : 'gray'}>
-                  {rule.scanEnabled ? 'On' : 'Off'}
-                </Text>
+              <Box key={rule.name} flexDirection="column">
+                <Box>
+                  <Text color={rowColor} bold={isSelected}>
+                    {isSelected ? '▸ ' : '  '}
+                    {String(idx + 1).padEnd(4)}
+                  </Text>
+                  <Text color={rowColor} bold={isSelected}>
+                    {nameDisplay.padEnd(22)}
+                  </Text>
+                  <Text color={isSelected ? 'cyan' : rule.enabled ? 'green' : 'yellow'}>
+                    {(rule.enabled ? 'Enabled' : 'Disabled').padEnd(10)}
+                  </Text>
+                  <Text color={rowColor}>{recDisplay.padEnd(24)}</Text>
+                  <Text color={isSelected ? 'cyan' : 'blue'}>{s3Display.padEnd(38)}</Text>
+                  <Text color={rowColor}>{(rule.tlsPolicy || 'Optional').padEnd(10)}</Text>
+                  <Text color={isSelected ? 'cyan' : rule.scanEnabled ? 'green' : 'gray'}>
+                    {rule.scanEnabled ? 'On' : 'Off'}
+                  </Text>
+                </Box>
+                {fwd && (
+                  <Box>
+                    <Text dimColor>{'      ↳ '}</Text>
+                    <Text color="green">
+                      Forward →{' '}
+                      {fwd.forwardTo && fwd.forwardTo.length > 0
+                        ? fwd.forwardTo.join(', ')
+                        : fwd.functionName}
+                    </Text>
+                    {fwd.forwardFrom ? <Text dimColor> (from {fwd.forwardFrom})</Text> : null}
+                    {fwd.subjectPrefix ? <Text color="yellow"> {fwd.subjectPrefix}</Text> : null}
+                    {fwd.deleteAfterForward ? <Text dimColor> [auto-del S3]</Text> : null}
+                  </Box>
+                )}
               </Box>
             );
           })}

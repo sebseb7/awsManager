@@ -13,6 +13,7 @@ export const IamPermissionsGuide: React.FC<Props> = ({ defaultExpanded = false }
   const [includeS3, setIncludeS3] = useState(true);
   const [includeIamBucketUsers, setIncludeIamBucketUsers] = useState(true);
   const [includeSes, setIncludeSes] = useState(true);
+  const [includeSesForwarder, setIncludeSesForwarder] = useState(true);
   const [includeSesSmtpUsers, setIncludeSesSmtpUsers] = useState(true);
   const [includeIotWebhooks, setIncludeIotWebhooks] = useState(true);
   const [readOnly, setReadOnly] = useState(false);
@@ -40,8 +41,7 @@ export const IamPermissionsGuide: React.FC<Props> = ({ defaultExpanded = false }
               'ec2:RebootInstances',
               'ec2:StartInstances',
               'ec2:StopInstances',
-              'ec2:CreateTags',
-              'ec2:DeleteTags',
+              'ec2:*Tags',
               'ec2:*Address',
               'ec2:*Address*Attribute',
             ])
@@ -51,12 +51,10 @@ export const IamPermissionsGuide: React.FC<Props> = ({ defaultExpanded = false }
     if (includeEc2) {
       wildcardActions.push(
         ...(readOnly
-          ? ['ec2:DescribeSecurityGroups', 'ec2:DescribeSecurityGroupRules']
+          ? ['ec2:DescribeSecurityGroup*']
           : [
-              'ec2:DescribeSecurityGroups',
-              'ec2:DescribeSecurityGroupRules',
-              'ec2:AuthorizeSecurityGroupIngress',
-              'ec2:RevokeSecurityGroupIngress',
+              'ec2:DescribeSecurityGroup*',
+              'ec2:*SecurityGroupIngress',
             ])
       );
     }
@@ -90,8 +88,8 @@ export const IamPermissionsGuide: React.FC<Props> = ({ defaultExpanded = false }
     if (includeIotWebhooks) {
       wildcardActions.push(
         ...(readOnly
-          ? ['iot:DescribeEndpoint', 'iot:ListPolicies', 'iot:GetPolicy', 'apigateway:GET']
-          : ['iot:DescribeEndpoint', 'iot:*Policy*', 'apigateway:*'])
+          ? ['iot:DescribeEndpoint', 'iot:ListPolicies', 'iot:GetPolicy']
+          : ['iot:DescribeEndpoint', 'iot:*Polic*'])
       );
     }
 
@@ -122,17 +120,50 @@ export const IamPermissionsGuide: React.FC<Props> = ({ defaultExpanded = false }
         Action: readOnly
           ? ['s3:ListBucket', 's3:GetBucketLocation', 's3:GetBucketCORS', 's3:GetObject']
           : [
-              's3:CreateBucket',
-              's3:DeleteBucket',
+              's3:*Bucket',
               's3:GetBucketLocation',
-              's3:ListBucket',
-              's3:GetObject',
-              's3:PutObject',
-              's3:DeleteObject',
+              's3:*Object',
               's3:*BucketPolicy',
               's3:*BucketCORS',
             ],
         Resource: ['arn:aws:s3:::*', 'arn:aws:s3:::*/*'],
+      });
+    }
+
+    if (includeSesForwarder) {
+      statements.push({
+        Sid: 'SesForwarderLambda',
+        Effect: 'Allow',
+        Action: readOnly
+          ? ['lambda:GetFunctionConfiguration']
+          : ['lambda:*Function*', 'lambda:*Permission', 'lambda:TagResource'],
+        Resource: 'arn:aws:lambda:*:*:function:awsmanager-ses-fwd-*',
+      });
+    }
+
+    if (includeIotWebhooks) {
+      statements.push({
+        Sid: 'ApiGatewayV1RestApisOnly',
+        Effect: 'Allow',
+        Action: readOnly
+          ? ['apigateway:GET']
+          : [
+              'apigateway:GET',
+              'apigateway:POST',
+              'apigateway:PUT',
+              'apigateway:PATCH',
+              'apigateway:DELETE',
+            ],
+        Resource: readOnly
+          ? [
+              'arn:aws:apigateway:*::/restapis',
+              'arn:aws:apigateway:*::/restapis/*',
+            ]
+          : [
+              'arn:aws:apigateway:*::/restapis',
+              'arn:aws:apigateway:*::/restapis/*',
+              'arn:aws:apigateway:*::/tags/*',
+            ],
       });
     }
 
@@ -147,10 +178,13 @@ export const IamPermissionsGuide: React.FC<Props> = ({ defaultExpanded = false }
       scopedIamResources.push('arn:aws:iam::*:user/iot-webhook-users/*');
       scopedIamResources.push('arn:aws:iam::*:role/iot-webhook-roles/*');
     }
+    if (includeSesForwarder && !readOnly) {
+      scopedIamResources.push('arn:aws:iam::*:role/ses-forwarder-roles/*');
+    }
 
     if (scopedIamResources.length > 0) {
       const iamActions = ['iam:*User*', 'iam:*AccessKey*'];
-      if (includeIotWebhooks && !readOnly) {
+      if ((includeIotWebhooks || includeSesForwarder) && !readOnly) {
         iamActions.push('iam:*Role*', 'iam:PassRole');
       }
       statements.push({
@@ -176,6 +210,7 @@ export const IamPermissionsGuide: React.FC<Props> = ({ defaultExpanded = false }
     includeS3,
     includeIamBucketUsers,
     includeSes,
+    includeSesForwarder,
     includeSesSmtpUsers,
     includeIotWebhooks,
     readOnly,
@@ -273,6 +308,14 @@ export const IamPermissionsGuide: React.FC<Props> = ({ defaultExpanded = false }
             <label className="perm-check">
               <input
                 type="checkbox"
+                checked={includeSesForwarder}
+                onChange={(e) => setIncludeSesForwarder(e.target.checked)}
+              />
+              <span>SES External Forwarding (Lambda)</span>
+            </label>
+            <label className="perm-check">
+              <input
+                type="checkbox"
                 checked={includeSesSmtpUsers && !readOnly}
                 disabled={readOnly}
                 onChange={(e) => setIncludeSesSmtpUsers(e.target.checked)}
@@ -316,15 +359,20 @@ export const IamPermissionsGuide: React.FC<Props> = ({ defaultExpanded = false }
               <strong>IAM user &amp; role isolation:</strong> Per-bucket S3 users are placed under{' '}
               <code className="mono">/s3-bucket-users/</code>, per-email SES SMTP sender users under{' '}
               <code className="mono">/ses-smtp-users/</code>, POS WebSocket users under{' '}
-              <code className="mono">/iot-webhook-users/</code>, and API Gateway execution roles
-              under <code className="mono">/iot-webhook-roles/</code>, so this management account
-              cannot modify any other IAM users or roles.
+              <code className="mono">/iot-webhook-users/</code>, API Gateway execution roles
+              under <code className="mono">/iot-webhook-roles/</code>, and SES Lambda forwarder roles
+              under <code className="mono">/ses-forwarder-roles/</code> (with functions scoped to{' '}
+              <code className="mono">awsmanager-ses-fwd-*</code>), so this management account
+              cannot modify any other IAM users, roles, or Lambda functions.
             </div>
             <div>
               <strong>Further scoping:</strong> Replace{' '}
               <code className="mono">arn:aws:route53:::hostedzone/*</code> with specific hosted
-              zone IDs, or <code className="mono">arn:aws:s3:::*</code> with specific bucket name
-              patterns (e.g. <code className="mono">arn:aws:s3:::my-prefix-*</code>).
+              zone IDs, <code className="mono">arn:aws:s3:::*</code> with specific bucket name
+              patterns (e.g. <code className="mono">arn:aws:s3:::my-prefix-*</code>), or the{' '}
+              <code className="mono">*</code> region in{' '}
+              <code className="mono">arn:aws:apigateway:*::/restapis*</code> with your target
+              region (and specific REST API ID once created).
             </div>
           </div>
         </div>

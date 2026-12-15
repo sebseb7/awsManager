@@ -553,7 +553,18 @@ const ensureExecutionRole = async (iam, region, accountId) => {
     const existing = await iam.send(new GetRoleCommand({ RoleName: roleName }));
     roleArn = existing.Role?.Arn || null;
   } catch (err) {
-    if (err.name !== 'NoSuchEntityException' && !String(err.message).includes('cannot be found')) {
+    // When a path-scoped role (/iot-webhook-roles/) does not exist yet, AWS IAM evaluates
+    // iam:GetRole against the root path arn:aws:iam::<acct>:role/<name> and returns AccessDenied
+    // instead of NoSuchEntity. Fall through to CreateRole (which passes Path) so scoped policies work.
+    const msgLower = String(err?.message || '').toLowerCase();
+    const mayNeedCreate =
+      err?.name === 'NoSuchEntityException' ||
+      err?.Code === 'NoSuchEntity' ||
+      err?.name === 'AccessDeniedException' ||
+      err?.Code === 'AccessDenied' ||
+      msgLower.includes('cannot be found') ||
+      msgLower.includes('not authorized');
+    if (!mayNeedCreate) {
       throw err;
     }
   }

@@ -222,7 +222,7 @@ export const SesView: React.FC<Props> = ({ account, onError, onSuccess }) => {
           className={`tab-btn ${sesMode === 'receiving' ? 'active' : ''}`}
           onClick={() => setSesMode('receiving')}
         >
-          Email Receiving (S3 Rules)
+          Email Receiving (S3 &amp; Forwarding)
         </button>
       </div>
 

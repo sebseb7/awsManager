@@ -213,6 +213,15 @@ export interface SesS3Action {
   topicArn: string;
 }
 
+export interface SesForwardAction {
+  functionName: string;
+  functionArn: string;
+  forwardTo: string[];
+  forwardFrom: string;
+  subjectPrefix: string;
+  deleteAfterForward?: boolean;
+}
+
 export interface SesReceiptRule {
   name: string;
   enabled: boolean;
@@ -220,6 +229,7 @@ export interface SesReceiptRule {
   scanEnabled: boolean;
   recipients: string[];
   s3Action?: SesS3Action | null;
+  forwardAction?: SesForwardAction | null;
   otherActionTypes: string[];
 }
 
@@ -250,6 +260,11 @@ export interface SesReceiptRuleInput {
   topicArn?: string;
   afterRuleName?: string;
   ensureBucketPolicy?: boolean;
+  forwardEnabled?: boolean;
+  forwardTo?: string[];
+  forwardFrom?: string;
+  forwardSubjectPrefix?: string;
+  forwardDeleteFromS3?: boolean;
 }
 
 export interface IotSecurityWarning {

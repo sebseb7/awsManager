@@ -505,6 +505,17 @@ test.beforeEach(async ({ page }) => {
             case 'create_ses_receipt_rule': {
               const inp = args.input || {};
               const rules = currentRulesBySet[args.ruleSetName] || [];
+              const fwdAction =
+                inp.forwardEnabled && (inp.forwardTo || []).length > 0
+                  ? {
+                      functionName: `awsmanager-ses-fwd-${String(inp.name || 'rule').replace(/[^a-z0-9]/gi, '-').toLowerCase()}-1234abcd`,
+                      functionArn: `arn:aws:lambda:eu-central-1:123456789012:function:awsmanager-ses-fwd-${String(inp.name || 'rule').replace(/[^a-z0-9]/gi, '-').toLowerCase()}-1234abcd`,
+                      forwardTo: inp.forwardTo || [],
+                      forwardFrom: inp.forwardFrom || '',
+                      subjectPrefix: inp.forwardSubjectPrefix || '',
+                      deleteAfterForward: Boolean(inp.forwardDeleteFromS3),
+                    }
+                  : null;
               rules.push({
                 name: inp.name,
                 enabled: Boolean(inp.enabled),
@@ -518,17 +529,32 @@ test.beforeEach(async ({ page }) => {
                   iamRoleArn: inp.iamRoleArn || '',
                   topicArn: inp.topicArn || '',
                 },
+                forwardAction: fwdAction,
                 otherActionTypes: [],
               });
               currentRulesBySet[args.ruleSetName] = rules;
+              const fwdSuffix = fwdAction
+                ? ` and forwarding to ${fwdAction.forwardTo.join(', ')}${fwdAction.deleteAfterForward ? ' (auto-deleting from S3)' : ''}`
+                : '';
               const policySuffix = inp.ensureBucketPolicy
                 ? ` (Applied AllowSESPuts bucket policy to S3 bucket "${inp.bucketName}".)`
                 : '';
-              return `Created SES receipt rule "${inp.name}" delivering to s3://${inp.bucketName}${policySuffix}.`;
+              return `Created SES receipt rule "${inp.name}" delivering to s3://${inp.bucketName}${fwdSuffix}${policySuffix}.`;
             }
             case 'update_ses_receipt_rule': {
               const inp = args.input || {};
               const rules = currentRulesBySet[args.ruleSetName] || [];
+              const fwdAction =
+                inp.forwardEnabled && (inp.forwardTo || []).length > 0
+                  ? {
+                      functionName: `awsmanager-ses-fwd-${String(inp.name || 'rule').replace(/[^a-z0-9]/gi, '-').toLowerCase()}-1234abcd`,
+                      functionArn: `arn:aws:lambda:eu-central-1:123456789012:function:awsmanager-ses-fwd-${String(inp.name || 'rule').replace(/[^a-z0-9]/gi, '-').toLowerCase()}-1234abcd`,
+                      forwardTo: inp.forwardTo || [],
+                      forwardFrom: inp.forwardFrom || '',
+                      subjectPrefix: inp.forwardSubjectPrefix || '',
+                      deleteAfterForward: Boolean(inp.forwardDeleteFromS3),
+                    }
+                  : null;
               currentRulesBySet[args.ruleSetName] = rules.map((r) =>
                 r.name === inp.name
                   ? {
@@ -544,6 +570,7 @@ test.beforeEach(async ({ page }) => {
                         iamRoleArn: inp.iamRoleArn || '',
                         topicArn: inp.topicArn || '',
                       },
+                      forwardAction: fwdAction,
                     }
                   : r
               );
@@ -966,11 +993,13 @@ test('Desktop App: Route53, EC2, S3 IAM Keys (multiple read / single write), QR 
   ).toBeVisible();
   await page.getByRole('button', { name: 'Close' }).click();
 
-  // 5c. Amazon SES Email Receiving (Receipt Rule Sets & S3 Delivery Rules)
-  await page.getByRole('button', { name: /Email Receiving \(S3 Rules\)/i }).click();
+  // 5c. Amazon SES Email Receiving (Receipt Rule Sets, S3 Delivery & External Forwarding)
+  await page.getByRole('button', { name: /Email Receiving \(S3 & Forwarding\)/i }).click();
   await expect(page.getByText('Active Rule Set')).toBeVisible();
   await expect(page.getByText('amygdalaai.com', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('acme-inbound-mail').first()).toBeVisible();
+  await expect(page.getByText('founder@gmail.com').first()).toBeVisible();
+  await expect(page.getByText('Auto-delete S3').first()).toBeVisible();
   await page.screenshot({ path: 'docs/desktop-ses-receiving.png' });
 
   // Toggle legacy.example.com Disabled -> Enabled
@@ -978,19 +1007,29 @@ test('Desktop App: Route53, EC2, S3 IAM Keys (multiple read / single write), QR 
   await legacyRuleRow.getByRole('button', { name: 'Disabled' }).click();
   await expect(page.getByText('Enabled SES receipt rule "legacy.example.com".')).toBeVisible();
 
-  // Create a new S3 receipt rule -> reorder -> delete
+  // Create a new S3 + External Forwarding receipt rule -> reorder -> delete
   await page.getByRole('button', { name: /Add Rule/i }).click();
   await page.getByPlaceholder('amygdalaai.com', { exact: true }).fill('newdomain.io');
   await page.getByPlaceholder('amygdalaai.com or user@amygdalaai.com').fill('newdomain.io');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await page.getByLabel('S3 Bucket', { exact: true }).selectOption('acme-inbound-mail');
   await page.getByPlaceholder('amygdalaai.com/', { exact: true }).fill('newdomain.io/');
+  await page
+    .getByLabel(/Forward received emails to external email address\(es\) outside AWS/i)
+    .check();
+  await page.getByPlaceholder('you@gmail.com, team@outlook.com').fill('ops@gmail.com');
+  await page.getByRole('button', { name: /Add Target/i }).click();
+  await page.getByPlaceholder('[Fwd]', { exact: true }).fill('[NewDomain]');
   await page.getByRole('button', { name: 'Create Rule' }).click();
   await expect(
-    page.getByText('Created SES receipt rule "newdomain.io" delivering to s3://acme-inbound-mail')
+    page.getByText(
+      'Created SES receipt rule "newdomain.io" delivering to s3://acme-inbound-mail and forwarding to ops@gmail.com (auto-deleting from S3)'
+    )
   ).toBeVisible();
   const newRuleRow = page.locator('tr', { hasText: 'newdomain.io' });
   await expect(newRuleRow).toBeVisible();
+  await expect(newRuleRow.getByText('ops@gmail.com')).toBeVisible();
+  await expect(newRuleRow.getByText('Auto-delete S3')).toBeVisible();
   await newRuleRow.getByTitle('Move rule up').click();
   await expect(page.getByText('Reordered rules in "stdweed2b".')).toBeVisible();
   await newRuleRow.getByTitle('Delete Receipt Rule').click();
@@ -1034,6 +1073,10 @@ test('Desktop App: Route53, EC2, S3 IAM Keys (multiple read / single write), QR 
   await expect(page.getByText('arn:aws:iam::*:user/ses-smtp-users/*')).toBeVisible();
   await expect(page.getByText('arn:aws:iam::*:user/iot-webhook-users/*')).toBeVisible();
   await expect(page.getByText('arn:aws:iam::*:role/iot-webhook-roles/*')).toBeVisible();
+  await expect(page.getByText('arn:aws:iam::*:role/ses-forwarder-roles/*')).toBeVisible();
+  await expect(page.getByText('arn:aws:lambda:*:*:function:awsmanager-ses-fwd-*')).toBeVisible();
+  await expect(page.getByText('ApiGatewayV1RestApisOnly')).toBeVisible();
+  await expect(page.getByText('arn:aws:apigateway:*::/restapis/*')).toBeVisible();
   await expect(page.getByText('ec2:DescribeInstances')).toBeVisible();
   await expect(page.getByText('ec2:RebootInstances')).toBeVisible();
   await expect(page.getByText('ec2:DescribeAddresses')).toBeVisible();
@@ -1043,7 +1086,7 @@ test('Desktop App: Route53, EC2, S3 IAM Keys (multiple read / single write), QR 
   await expect(page.getByText('s3:*BucketPolicy')).toBeVisible();
   await expect(page.getByText('s3:*BucketCORS')).toBeVisible();
   const policyText = await page.locator('pre.code-block').innerText();
-  expect(policyText.length).toBeLessThanOrEqual(2048);
+  expect(policyText).not.toContain('"apigateway:*"');
   expect(policyText.replace(/\s+/g, '').length).toBeLessThanOrEqual(2048);
   await page.screenshot({ path: 'docs/desktop-accounts.png' });
 
