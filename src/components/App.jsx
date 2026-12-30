@@ -17,9 +17,15 @@ import SesSenderKeysScreen from './screens/SesSenderKeysScreen.jsx';
 import Ec2InstancesScreen from './screens/Ec2InstancesScreen.jsx';
 import IotWebhooksScreen from './screens/IotWebhooksScreen.jsx';
 import IotDeviceKeysScreen from './screens/IotDeviceKeysScreen.jsx';
+import CostScreen from './screens/CostScreen.jsx';
+import DomainTesterScreen from './screens/DomainTesterScreen.jsx';
+import NotificationsScreen from './screens/NotificationsScreen.jsx';
 
 const getTitle = (selectedResource) => {
   if (!selectedResource) return 'AWS Manager';
+  if (selectedResource.id === 'notifications') return 'AWS Account Notifications (Health, Billing & Events)';
+  if (selectedResource.id === 'domain-tester') return 'Domain Tester & Registrar (Availability, Pricing & Buy)';
+  if (selectedResource.id === 'cost') return 'AWS Cost & Invoices Manager';
   if (selectedResource.id === 'ec2-instances') return 'EC2 Instances & Elastic IPs Manager';
   if (selectedResource.id === 'ec2') return 'EC2 Security Group Inbound Rules Manager';
   if (selectedResource.id === 's3') return 'S3 Bucket Manager';
@@ -194,6 +200,44 @@ const App = (props) => {
     createdIotKeyResult,
     dismissCreatedIotKeyResult,
     sendLiveTestWebhook,
+    costTab,
+    costPeriod,
+    costGroupBy,
+    costOverview,
+    invoicesOverview,
+    costWarning,
+    invoicesWarning,
+    selectedCostIndex,
+    costServiceDetail,
+    closeCostServiceDetail,
+    showInvoiceDownloadForm,
+    invoiceDownloadTarget,
+    invoiceDownloadPath,
+    setInvoiceDownloadPath,
+    submitInvoiceDownload,
+    cancelInvoiceDownload,
+    domainTab,
+    domainQuery,
+    setDomainQuery,
+    onlyAvailableDomains,
+    domainCheckResult,
+    tldPrices,
+    ownedDomainsOverview,
+    selectedDomainIndex,
+    showDomainSearchForm,
+    submitDomainSearch,
+    cancelDomainSearch,
+    buyDomainTarget,
+    buyDomainFormData,
+    setBuyDomainFormData,
+    prefillBuyContact,
+    submitBuyDomain,
+    cancelBuyDomain,
+    notificationsOverview,
+    notificationsFilter,
+    selectedNotificationIndex,
+    notificationDetail,
+    closeNotificationDetail,
   } = props;
 
   const renderScreen = () => {
@@ -542,6 +586,71 @@ const App = (props) => {
             createdIotKeyResult={createdIotKeyResult}
             dismissCreatedIotKeyResult={dismissCreatedIotKeyResult}
             sendLiveTestWebhook={sendLiveTestWebhook}
+            statusMessage={statusMessage}
+          />
+        );
+
+      case 'cost':
+        return (
+          <CostScreen
+            selectedAccount={selectedAccount}
+            costTab={costTab}
+            costPeriod={costPeriod}
+            costGroupBy={costGroupBy}
+            costOverview={costOverview}
+            invoicesOverview={invoicesOverview}
+            costWarning={costWarning}
+            invoicesWarning={invoicesWarning}
+            selectedCostIndex={selectedCostIndex}
+            costServiceDetail={costServiceDetail}
+            closeCostServiceDetail={closeCostServiceDetail}
+            showInvoiceDownloadForm={showInvoiceDownloadForm}
+            invoiceDownloadTarget={invoiceDownloadTarget}
+            invoiceDownloadPath={invoiceDownloadPath}
+            setInvoiceDownloadPath={setInvoiceDownloadPath}
+            submitInvoiceDownload={submitInvoiceDownload}
+            cancelInvoiceDownload={cancelInvoiceDownload}
+            loading={loading}
+            statusMessage={statusMessage}
+          />
+        );
+
+      case 'domain-tester':
+        return (
+          <DomainTesterScreen
+            selectedAccount={selectedAccount}
+            domainTab={domainTab}
+            domainQuery={domainQuery}
+            setDomainQuery={setDomainQuery}
+            onlyAvailable={onlyAvailableDomains}
+            domainCheckResult={domainCheckResult}
+            tldPrices={tldPrices}
+            ownedDomainsOverview={ownedDomainsOverview}
+            selectedDomainIndex={selectedDomainIndex}
+            showDomainSearchForm={showDomainSearchForm}
+            submitDomainSearch={submitDomainSearch}
+            cancelDomainSearch={cancelDomainSearch}
+            buyDomainTarget={buyDomainTarget}
+            buyDomainFormData={buyDomainFormData}
+            setBuyDomainFormData={setBuyDomainFormData}
+            prefillBuyContact={prefillBuyContact}
+            submitBuyDomain={submitBuyDomain}
+            cancelBuyDomain={cancelBuyDomain}
+            loading={loading}
+            statusMessage={statusMessage}
+          />
+        );
+
+      case 'notifications':
+        return (
+          <NotificationsScreen
+            selectedAccount={selectedAccount}
+            notificationsOverview={notificationsOverview}
+            notificationsFilter={notificationsFilter}
+            selectedNotificationIndex={selectedNotificationIndex}
+            notificationDetail={notificationDetail}
+            closeNotificationDetail={closeNotificationDetail}
+            loading={loading}
             statusMessage={statusMessage}
           />
         );

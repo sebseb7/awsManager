@@ -220,6 +220,8 @@ export interface SesForwardAction {
   forwardFrom: string;
   subjectPrefix: string;
   deleteAfterForward?: boolean;
+  runtime?: string;
+  runtimeOutdated?: boolean;
 }
 
 export interface SesReceiptRule {
@@ -348,11 +350,255 @@ export interface WebhookTestResult {
   responseBody: string;
 }
 
+export interface CostGroupItem {
+  name: string;
+  amount: number;
+  currency: string;
+  sharePercent: number;
+}
+
+export interface CostTimePoint {
+  start: string;
+  end: string;
+  label: string;
+  amount: number;
+  currency: string;
+  estimated: boolean;
+}
+
+export interface CostOverview {
+  accountId: string;
+  period: string;
+  periodLabel: string;
+  startDate: string;
+  endDate: string;
+  granularity: 'DAILY' | 'MONTHLY' | string;
+  groupBy: 'SERVICE' | 'REGION' | 'USAGE_TYPE' | string;
+  currency: string;
+  totalCost: number;
+  mtdCost: number | null;
+  previousMonthCost: number | null;
+  momChangePercent: number | null;
+  forecastedMonthEnd: number | null;
+  forecastLowerBound: number | null;
+  forecastUpperBound: number | null;
+  forecastNote: string | null;
+  groups: CostGroupItem[];
+  timeSeries: CostTimePoint[];
+}
+
+export interface ServiceUsageItem {
+  usageType: string;
+  amount: number;
+  currency: string;
+  usageQuantity: number;
+  usageUnit: string;
+  sharePercent: number;
+}
+
+export interface ServiceCostDetail {
+  serviceName: string;
+  startDate: string;
+  endDate: string;
+  totalCost: number;
+  currency: string;
+  items: ServiceUsageItem[];
+}
+
+export interface InvoiceAmountDetail {
+  currencyCode: string;
+  totalAmount: string;
+  totalAmountBeforeTax: string;
+  subTotalAmount: string;
+  taxAmount: string;
+  discountAmount: string;
+  feeAmount: string;
+  exchangeRate?: string | null;
+  exchangeSourceCurrency?: string | null;
+  exchangeTargetCurrency?: string | null;
+}
+
+export interface InvoiceSummaryItem {
+  invoiceId: string;
+  accountId: string;
+  billingPeriod: string;
+  billingYear: number;
+  billingMonth: number;
+  issuedDate: string;
+  dueDate: string;
+  invoiceType: string;
+  billType: string;
+  invoicingEntity: string;
+  billingEntity: string;
+  purchaseOrderNumber: string;
+  baseCurrencyAmount: InvoiceAmountDetail | null;
+  paymentCurrencyAmount: InvoiceAmountDetail | null;
+  taxCurrencyAmount: InvoiceAmountDetail | null;
+}
+
+export interface InvoicesOverview {
+  accountId: string;
+  invoices: InvoiceSummaryItem[];
+}
+
+export interface DownloadedInvoicePdf {
+  invoiceId: string;
+  savedPath: string;
+  bytesWritten: number;
+  supplementalCount: number;
+}
+
+export interface DomainPriceInfo {
+  tld: string;
+  registrationPrice: number | null;
+  renewalPrice: number | null;
+  transferPrice: number | null;
+  restorationPrice: number | null;
+  changeOwnershipPrice: number | null;
+  currency: string;
+  priceType: 'STANDARD' | 'REGISTRY_PREMIUM' | string;
+}
+
+export interface DomainSuggestionItem {
+  domainName: string;
+  tld: string;
+  availability: string;
+  available: boolean;
+  registrationPrice: number | null;
+  renewalPrice: number | null;
+  currency: string;
+  priceType: string;
+}
+
+export interface DomainCheckResult {
+  query: string;
+  domainName: string;
+  tld: string;
+  availability: string;
+  available: boolean;
+  availabilityMessage: string;
+  price: DomainPriceInfo | null;
+  suggestions: DomainSuggestionItem[];
+  suggestionsWarning: string | null;
+}
+
+export interface RegisteredDomainItem {
+  domainName: string;
+  autoRenew: boolean;
+  transferLock: boolean;
+  expiry: string;
+}
+
+export interface DomainOperationItem {
+  operationId: string;
+  domainName: string;
+  operationType: string;
+  status: string;
+  statusFlag: string;
+  message: string;
+  submittedDate: string;
+  lastUpdatedDate: string;
+}
+
+export interface RegisteredDomainsOverview {
+  domains: RegisteredDomainItem[];
+  operations: DomainOperationItem[];
+}
+
+export interface DomainContact {
+  firstName: string;
+  lastName: string;
+  contactType: 'PERSON' | 'COMPANY' | 'ASSOCIATION' | 'PUBLIC_BODY' | 'RESELLER' | string;
+  organizationName: string;
+  addressLine1: string;
+  addressLine2: string;
+  city: string;
+  state: string;
+  countryCode: string;
+  zipCode: string;
+  phoneNumber: string;
+  email: string;
+}
+
+export interface RegisterDomainInput {
+  domainName: string;
+  durationInYears: number;
+  autoRenew: boolean;
+  privacyProtect: boolean;
+  contact: DomainContact;
+  maxPrice?: number | null;
+  currency?: string | null;
+}
+
+export interface RegisterDomainResult {
+  domainName: string;
+  operationId: string;
+  durationInYears: number;
+  autoRenew: boolean;
+  message: string;
+}
+
+export interface NotificationSummaryItem {
+  arn: string;
+  configurationArn: string;
+  category: 'managed' | 'user' | string;
+  hubRegion: string;
+  relatedAccount: string;
+  creationTime: string;
+  headline: string;
+  source: string;
+  eventType: string;
+  eventOriginRegion: string;
+  eventStatus: string;
+  notificationType: string;
+  aggregationEventType: string;
+  eventCount: number;
+}
+
+export interface NotificationDimension {
+  name: string;
+  value: string;
+}
+
+export interface NotificationDetail {
+  arn: string;
+  configurationArn: string;
+  category: 'managed' | 'user' | string;
+  creationTime: string;
+  startTime: string;
+  endTime: string;
+  headline: string;
+  paragraphSummary: string;
+  completeDescription: string;
+  source: string;
+  eventType: string;
+  eventOriginRegion: string;
+  eventStatus: string;
+  notificationType: string;
+  sourceEventDetailUrl: string;
+  sourceEventDetailUrlDisplayText: string;
+  dimensions: NotificationDimension[];
+}
+
+export interface NotificationsOverview {
+  hubRegions: string[];
+  managedCount: number;
+  userCount: number;
+  unhealthyCount: number;
+  alertCount: number;
+  managedWarning: string | null;
+  userWarning: string | null;
+  notifications: NotificationSummaryItem[];
+}
+
 export type NavSection =
+  | 'notifications'
   | 'route53'
+  | 'domain-tester'
   | 'ec2-instances'
   | 'ec2'
   | 's3'
   | 'ses'
   | 'iot-webhooks'
+  | 'cost'
   | 'accounts';

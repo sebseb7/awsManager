@@ -3,11 +3,11 @@
 [![CI Build](https://github.com/sebseb7/awsManager/actions/workflows/ci.yml/badge.svg)](https://github.com/sebseb7/awsManager/actions/workflows/ci.yml)
 [![Release Desktop App](https://github.com/sebseb7/awsManager/actions/workflows/release.yml/badge.svg)](https://github.com/sebseb7/awsManager/actions/workflows/release.yml)
 
-**Download Desktop App (v3.0.0):**
-- **macOS (Apple Silicon `.dmg`):** [AWS Manager_3.0.0_aarch64.dmg](https://github.com/sebseb7/awsManager/releases/download/v3.0.0/AWS.Manager_3.0.0_aarch64.dmg)
-- **Windows (x64 `.exe`):** [AWS Manager_3.0.0_x64-setup.exe](https://github.com/sebseb7/awsManager/releases/download/v3.0.0/AWS.Manager_3.0.0_x64-setup.exe)
+**Download Desktop App (v3.1.0):**
+- **macOS (Apple Silicon `.dmg`):** [AWS Manager_3.1.0_aarch64.dmg](https://github.com/sebseb7/awsManager/releases/download/v3.1.0/AWS.Manager_3.1.0_aarch64.dmg)
+- **Windows (x64 `.exe`):** [AWS Manager_3.1.0_x64-setup.exe](https://github.com/sebseb7/awsManager/releases/download/v3.1.0/AWS.Manager_3.1.0_x64-setup.exe)
 
-A terminal-based and native desktop UI tool for managing AWS Route53, EC2 Instances & Elastic IPs (with Reboot Lock protection), EC2 Security Groups, S3 Buckets (with scoped IAM key management), Amazon SES Identities (domains & email addresses), Zero-Lambda API Gateway -> AWS IoT Core WebSocket Webhooks (with Pos420 QR provisioning), and AWS credential profiles across multiple accounts.
+A terminal-based and native desktop UI tool for managing AWS Account Notifications (AWS Health, Billing & Lifecycle Events), Route53, Domain Tester & Registrar (availability, TLD pricing & domain registration), EC2 Instances & Elastic IPs (with Reboot Lock protection), EC2 Security Groups, S3 Buckets (with scoped IAM key management), Amazon SES Identities (domains & email addresses), Zero-Lambda API Gateway -> AWS IoT Core WebSocket Webhooks (with Pos420 QR provisioning), AWS Cost & Invoices (Cost Explorer details, forecast & invoice PDFs), and AWS credential profiles across multiple accounts.
 
 ## Screenshots
 
@@ -29,9 +29,13 @@ A terminal-based and native desktop UI tool for managing AWS Route53, EC2 Instan
 | :---: | :---: |
 | ![Desktop Amazon SES Email Receiving](docs/desktop-ses-receiving.png) | ![Desktop IoT Webhooks](docs/desktop-iot-webhooks.png) |
 
-| AWS Accounts & Minimum IAM Permissions Guide | |
+| AWS Cost & Invoices (Cost Details & Invoice PDFs) | Domain Tester & Registrar (Availability, Pricing & Buy) |
 | :---: | :---: |
-| ![Desktop Accounts](docs/desktop-accounts.png) | |
+| ![Desktop Cost & Invoices](docs/desktop-cost.png) | ![Desktop Domain Tester](docs/desktop-domain-tester.png) |
+
+| AWS Account Notifications (Health, Billing & Events) | AWS Accounts & Minimum IAM Permissions Guide |
+| :---: | :---: |
+| ![Desktop Notifications](docs/desktop-notifications.png) | ![Desktop Accounts](docs/desktop-accounts.png) |
 
 ### Terminal UI (TUI)
 
@@ -47,9 +51,13 @@ A terminal-based and native desktop UI tool for managing AWS Route53, EC2 Instan
 | :---: | :---: |
 | ![TUI Amazon SES](docs/tui-ses.png) | ![TUI Amazon SES Email Receiving](docs/tui-ses-receiving.png) |
 
-| IoT Webhooks (Zero-Lambda APIGW -> IoT WSS) | |
+| IoT Webhooks (Zero-Lambda APIGW -> IoT WSS) | AWS Cost & Invoices (Spend, Forecast & Invoices) |
 | :---: | :---: |
-| ![TUI IoT Webhooks](docs/tui-iot-webhooks.png) | |
+| ![TUI IoT Webhooks](docs/tui-iot-webhooks.png) | ![TUI Cost & Invoices](docs/tui-cost.png) |
+
+| Domain Tester & Registrar (Availability, Pricing & Buy) | AWS Account Notifications (Health, Billing & Events) |
+| :---: | :---: |
+| ![TUI Domain Tester](docs/tui-domain-tester.png) | ![TUI Notifications](docs/tui-notifications.png) |
 
 > Screenshots are generated automatically with dummy data by running `npm test` (Playwright + Ink).
 
@@ -73,7 +81,7 @@ gh attestation verify <downloaded-file> \
   --signer-workflow sebseb7/awsManager/.github/workflows/release.yml
 ```
 
-Add `--source-ref refs/tags/v3.0.0` to also pin verification to a specific release tag.
+Add `--source-ref refs/tags/v3.1.0` to also pin verification to a specific release tag.
 
 ### Terminal UI (CLI)
 
@@ -83,7 +91,19 @@ npm i . && npm run build && npm run start
 
 ## Features
 
+- **AWS Account Notifications (AWS User Notifications / Console Bell)** — View the same account notifications shown in the AWS Console right after sign-in (works on the free **Basic Support** plan):
+  - **Live Topbar Bell & Sidebar Badge**: Quietly loads active notifications on login/account switch and highlights alert/unhealthy counts in the topbar and sidebar
+  - **Managed & Custom Hub Events**: Aggregates AWS Managed Notifications (`ListManagedNotificationEvents`: AWS Health planned lifecycle notices, operational alerts, Billing statements, Security notices) and custom Notification Hub events (`ListNotificationEvents`), filterable by source, severity (`Alerts & Unhealthy only`), and keyword
+  - **Full Message Viewer**: Opens complete localized notification messages (`GetManagedNotificationEvent` / `GetNotificationEvent`), structured dimensions (affected account, service, region, event category), copyable ARN, and direct AWS Health Console reference links
 - **Route53 DNS Records** — Manage A/AAAA/CNAME/MX/TXT/NS/CAA/HTTPS records across hosted zones
+- **Domain Tester & Registrar (Route 53 Domains)** — Test domain availability, compare AWS TLD pricing, and register domains directly:
+  - **Availability & Multi-TLD Lookup**: Check any full domain (e.g. `mybrand.dev`) or bare keyword (automatically checking `.com`, `.io`, `.ai`, `.dev`, `.app`, `.net`, `.org`, `.co`, `.de` in parallel + Route 53 domain suggestions), showing standard and `REGISTRY_PREMIUM` pricing
+  - **TLD Price Explorer**: Search and sort AWS Route 53 registration, renewal, transfer, and restoration prices across supported TLDs
+  - **Buy / Register Domains & Operations Tracker**: Register available domains for 1–10 years with auto-renew, WHOIS privacy protection, one-click registrant contact prefill from any existing registered domain in your account, AWS phone format auto-normalization (`+<cc>.<digits>`), `Consent.MaxPrice` price protection, explicit charge confirmation, and a live **My Domains & Ops** tracker
+- **AWS Cost & Invoices (Cost Explorer + AWS Invoicing)** — Monitor AWS spending, drill into usage costs, and download official AWS Invoice PDFs:
+  - **KPIs & Spend Trend**: View Month-to-Date (MTD) spend, AWS month-end forecast (with 80% prediction interval), previous-month comparison (% MoM), and latest invoice total across `MTD`, `Last Month`, `3m`, `6m`, and `12m` windows
+  - **Cost Details & Service Usage Drilldown**: Break down unblended costs by AWS Service, Region, or Usage Type with share bars, and drill into any service's exact `UsageType` & usage quantities
+  - **Invoices & PDF Downloads**: List AWS account invoices (showing both payment currency and base currency + subtotal/discount/tax/FX rate details), inspect any invoice's exact billing month in Cost Explorer, and download official AWS Invoice PDFs directly via `invoicing:GetInvoicePDF`
 - **EC2 Instances & Elastic IPs** — View and manage EC2 instances and Elastic IPv4 addresses in one place:
   - **EC2 Instances**: Inspect instance state (`running`, `stopped`, etc.), instance type & architecture (`x86_64` / `arm64`), availability zone, public IPv4 (with an `EIP` badge when backed by an Elastic IP), private IPv4, IPv6, VPC/subnet, SSH key pair, attached security groups, and launch timestamp
   - **Reboot, Start/Stop & Reboot Lock**: Reboot, start, or stop instances with persistent **Reboot Lock** protection (stored as the `RebootLock=true` EC2 tag so locked production instances cannot be accidentally rebooted or stopped across Desktop or TUI)
@@ -108,10 +128,22 @@ npm i . && npm run build && npm run start
 
 ```
 Resource Selection
+  ├── AWS Account Notifications
+  │     ├── Select account
+  │     └── View Health/Billing/User notifications (Enter read full message, f filter All/Managed/Alerts, r refresh)
+  │
   ├── Route53 Hosted Zones
   │     ├── Select account
   │     ├── Select hosted zone
   │     └── View/manage DNS records (a/A/c/C/h/m/t/n to add, d to delete)
+  │
+  ├── Domain Tester & Registrar
+  │     ├── Select account
+  │     └── Check availability & pricing (s search, o only-available, b buy domain, Tab switch Check/Pricing/My Domains)
+  │
+  ├── AWS Cost & Invoices
+  │     ├── Select account
+  │     └── Cost details & invoices (Tab switch Details/Invoices, p period, g group-by, Enter usage drilldown/month costs, d download invoice PDF)
   │
   ├── EC2 Instances & Elastic IPs
   │     ├── Select account
@@ -176,7 +208,7 @@ Resource Selection
 
 ## Minimum IAM Permissions (Least Privilege)
 
-Create a dedicated IAM user for this tool instead of using root or `AdministratorAccess` credentials. The optimized policy below fits under AWS's **2,048-character** inline user policy limit (~1,819 non-whitespace characters) — omit any actions or statements for services you do not use (or customize interactively in the Desktop App's **AWS Accounts** view):
+Create a dedicated IAM user for this tool instead of using root or `AdministratorAccess` credentials. The optimized policy below fits under AWS's **2,048-character** inline user policy limit (~1,952 non-whitespace characters) — omit any actions or statements for services you do not use (or customize interactively in the Desktop App's **AWS Accounts** view):
 
 ```json
 {
@@ -187,19 +219,25 @@ Create a dedicated IAM user for this tool instead of using root or `Administrato
       "Effect": "Allow",
       "Action": [
         "route53:ListHostedZones",
+        "route53domains:CheckDomain*",
+        "route53domains:GetDomain*",
+        "route53domains:List*",
+        "route53domains:RegisterDomain",
+        "ce:GetCost*",
+        "invoicing:ListInvoiceSummaries",
+        "invoicing:GetInvoicePDF",
+        "notifications:List*",
+        "notifications:Get*",
         "ec2:DescribeInstances",
         "ec2:DescribeAddresses",
         "ec2:RebootInstances",
         "ec2:StartInstances",
         "ec2:StopInstances",
-        "ec2:CreateTags",
-        "ec2:DeleteTags",
+        "ec2:*Tags",
         "ec2:*Address",
         "ec2:*Address*Attribute",
-        "ec2:DescribeSecurityGroups",
-        "ec2:DescribeSecurityGroupRules",
-        "ec2:AuthorizeSecurityGroupIngress",
-        "ec2:RevokeSecurityGroupIngress",
+        "ec2:DescribeSecurityGroup*",
+        "ec2:*SecurityGroupIngress",
         "s3:ListAllMyBuckets",
         "iam:ListUsers",
         "ses:ListEmailIdentities",

@@ -36,7 +36,28 @@ import {
   DUMMY_SES_RECEIPT_RULES,
   DUMMY_IOT_WEBHOOK_OVERVIEW,
   DUMMY_IOT_DEVICE_KEYS,
+  DUMMY_COST_OVERVIEW,
+  DUMMY_INVOICES_OVERVIEW,
+  DUMMY_DOMAIN_CHECK_RESULT,
+  DUMMY_TLD_PRICES,
+  DUMMY_REGISTERED_DOMAINS_OVERVIEW,
+  DUMMY_NOTIFICATIONS_OVERVIEW,
 } from './fixtures/dummyData.mjs';
+import {
+  expandTextTemplate,
+  isAttentionNotification,
+} from '../src/services/notificationsService.js';
+import {
+  normalizeGroupBy,
+  recentBillingPeriods,
+  resolvePeriodRange,
+} from '../src/services/costService.js';
+import {
+  extractTld,
+  normalizeDomainQuery,
+  normalizeR53Phone,
+  validateContactInput,
+} from '../src/services/domainTesterService.js';
 import {
   buildIotSubscribePolicy,
   buildPos420IotQrPayload,
@@ -49,8 +70,10 @@ import {
   buildSingleFileZip,
   cleanForwardRecipients,
   extractManagedForwarderName,
+  isForwarderRuntimeOutdated,
   mergeForwarderRolePolicy,
   mergeSesBucketPolicy,
+  SES_FORWARDER_RUNTIME,
   validateEmailAddress,
   validateSesName,
 } from '../src/services/sesReceivingService.js';
@@ -591,6 +614,15 @@ test('TUI: Amazon SES Email Receiving (Receipt Rule Sets & S3 Rules) screenshot'
   expect(parsedRole2.Statement[3].Action).toEqual(['s3:DeleteObject']);
   expect(parsedRole2.Statement[3].Resource).toEqual(['arn:aws:s3:::acme-backups-prod/*']);
 
+  // Verify SES forwarder runtime bumped to nodejs26.x and outdated detection
+  expect(SES_FORWARDER_RUNTIME).toBe('nodejs26.x');
+  expect(isForwarderRuntimeOutdated('nodejs20.x')).toBe(true);
+  expect(isForwarderRuntimeOutdated('nodejs22.x')).toBe(true);
+  expect(isForwarderRuntimeOutdated('nodejs24.x')).toBe(true);
+  expect(isForwarderRuntimeOutdated('nodejs26.x')).toBe(false);
+  expect(isForwarderRuntimeOutdated('nodejs28.x')).toBe(false);
+  expect(isForwarderRuntimeOutdated('')).toBe(false);
+
   const ansi = await renderInkToAnsi(
     <App
       {...BASE_TUI_PROPS}
@@ -615,6 +647,8 @@ test('TUI: Amazon SES Email Receiving (Receipt Rule Sets & S3 Rules) screenshot'
   expect(plain).toContain('Forward → founder@gmail.com');
   expect(plain).toContain('(from alerts@example.com)');
   expect(plain).toContain('[auto-del S3]');
+  expect(plain).toContain('nodejs22.x');
+  expect(plain).toContain('nodejs26.x');
 
   await screenshotAnsiTerminal(
     page,
@@ -848,4 +882,149 @@ test('TUI: IoT Webhooks (Zero-Lambda APIGW -> AWS IoT Core WSS) & POS keys scree
     { columns: 115, rows: 20 }
   );
   expect(stripAnsi(iotKeysAnsi)).toContain('iot-berlin-mitte');
+});
+
+test('TUI: AWS Cost & Invoices and Domain Tester & Registrar screenshots + unit tests', async ({
+  page,
+}) => {
+  // Unit tests for Cost Explorer period & grouping helpers
+  const fixedNow = new Date(Date.UTC(2026, 11, 30)); // 2026-12-30
+  const mtd = resolvePeriodRange('mtd', null, null, fixedNow);
+  expect(mtd.startDate).toBe('2026-12-01');
+  expect(mtd.endDate).toBe('2026-12-31');
+  expect(mtd.granularity).toBe('DAILY');
+
+  const lastMonth = resolvePeriodRange('last-month', null, null, fixedNow);
+  expect(lastMonth.startDate).toBe('2026-11-01');
+  expect(lastMonth.endDate).toBe('2026-12-01');
+
+  const m3 = resolvePeriodRange('3m', null, null, fixedNow);
+  expect(m3.startDate).toBe('2026-10-01');
+  expect(m3.granularity).toBe('MONTHLY');
+  expect(() => resolvePeriodRange('custom', '2026-12-01', '2026-11-01', fixedNow)).toThrow();
+  expect(normalizeGroupBy('region')).toBe('REGION');
+  expect(() => normalizeGroupBy('INVALID')).toThrow();
+  expect(recentBillingPeriods(new Date(Date.UTC(2026, 1, 15)), 4)).toEqual([
+    { year: 2026, month: 2 },
+    { year: 2026, month: 1 },
+    { year: 2025, month: 12 },
+    { year: 2025, month: 11 },
+  ]);
+
+  // Unit tests for Domain Tester normalization, phone & contact validation
+  expect(normalizeDomainQuery('https://CloudForge.DEV/docs')).toEqual({
+    domainName: 'cloudforge.dev',
+    tld: 'dev',
+    wasBare: false,
+  });
+  expect(normalizeDomainQuery('cloudforge')).toEqual({
+    domainName: 'cloudforge.com',
+    tld: 'com',
+    wasBare: true,
+  });
+  expect(extractTld('shop.co.uk')).toBe('co.uk');
+  expect(() => normalizeDomainQuery('-bad.com')).toThrow();
+  expect(normalizeR53Phone('+49 30 1234-5678')).toBe('+49.3012345678');
+  expect(() => normalizeR53Phone('4155551234')).toThrow();
+  const validContact = validateContactInput({
+    firstName: 'Ada',
+    lastName: 'Lovelace',
+    contactType: 'COMPANY',
+    organizationName: 'Acme GmbH',
+    addressLine1: '123 Main St',
+    city: 'Berlin',
+    countryCode: 'de',
+    zipCode: '10115',
+    phoneNumber: '+49 30 123456',
+    email: 'ada@example.com',
+  });
+  expect(validContact.PhoneNumber).toBe('+49.30123456');
+  expect(validContact.CountryCode).toBe('DE');
+  expect(() =>
+    validateContactInput({ ...validContact, contactType: 'COMPANY', organizationName: '' })
+  ).toThrow();
+
+  // Render Cost & Invoices TUI screenshot
+  const costAnsi = await renderInkToAnsi(
+    <App
+      {...BASE_TUI_PROPS}
+      screen="cost"
+      selectedResource={{ id: 'cost', label: 'AWS Cost & Invoices' }}
+      costTab="details"
+      costPeriod="mtd"
+      costGroupBy="SERVICE"
+      costOverview={DUMMY_COST_OVERVIEW}
+      invoicesOverview={DUMMY_INVOICES_OVERVIEW}
+      selectedCostIndex={0}
+    />,
+    { columns: 112, rows: 24 }
+  );
+  const costPlain = stripAnsi(costAnsi);
+  expect(costPlain).toContain('AWS Cost & Invoices Manager');
+  expect(costPlain).toContain('$248.65');
+  expect(costPlain).toContain('$257.20');
+  expect(costPlain).toContain('Amazon Elastic Compute Cloud - Compute');
+  expect(costPlain).toContain('EU26-4819203');
+  await screenshotAnsiTerminal(page, costAnsi, 'docs/tui-cost.png', 'awsmanager — AWS Cost & Invoices');
+
+  // Render Domain Tester & Registrar TUI screenshot
+  const domainAnsi = await renderInkToAnsi(
+    <App
+      {...BASE_TUI_PROPS}
+      screen="domain-tester"
+      selectedResource={{ id: 'domain-tester', label: 'Domain Tester & Registrar' }}
+      domainTab="check"
+      domainCheckResult={DUMMY_DOMAIN_CHECK_RESULT}
+      tldPrices={DUMMY_TLD_PRICES}
+      ownedDomainsOverview={DUMMY_REGISTERED_DOMAINS_OVERVIEW}
+      selectedDomainIndex={0}
+    />,
+    { columns: 112, rows: 24 }
+  );
+  const domainPlain = stripAnsi(domainAnsi);
+  expect(domainPlain).toContain('Domain Tester & Registrar');
+  expect(domainPlain).toContain('cloudforge.dev');
+  expect(domainPlain).toContain('[AVAILABLE]');
+  expect(domainPlain).toContain('$14.00/yr');
+  expect(domainPlain).toContain('cloudforge.ai');
+  await screenshotAnsiTerminal(
+    page,
+    domainAnsi,
+    'docs/tui-domain-tester.png',
+    'awsmanager — Domain Tester & Registrar'
+  );
+
+  // Unit tests & TUI screenshot for AWS Account Notifications
+  expect(
+    expandTextTemplate('Upgrade {{service}} before {{date}} ({{missing}})', {
+      service: 'Lambda',
+      date: 'May 30, 2027',
+    })
+  ).toBe('Upgrade Lambda before May 30, 2027 ({{missing}})');
+  expect(isAttentionNotification('UNHEALTHY', 'INFORMATIONAL')).toBe(true);
+  expect(isAttentionNotification('HEALTHY', 'ALERT')).toBe(true);
+  expect(isAttentionNotification('HEALTHY', 'ANNOUNCEMENT')).toBe(false);
+
+  const notifAnsi = await renderInkToAnsi(
+    <App
+      {...BASE_TUI_PROPS}
+      screen="notifications"
+      selectedResource={{ id: 'notifications', label: 'AWS Account Notifications' }}
+      notificationsOverview={DUMMY_NOTIFICATIONS_OVERVIEW}
+      notificationsFilter="all"
+      selectedNotificationIndex={0}
+    />,
+    { columns: 118, rows: 22 }
+  );
+  const notifPlain = stripAnsi(notifAnsi);
+  expect(notifPlain).toContain('AWS Account Notifications');
+  expect(notifPlain).toContain('UNHEALTHY');
+  expect(notifPlain).toContain('Node.js 22');
+  expect(notifPlain).toContain('EU26-4819203');
+  await screenshotAnsiTerminal(
+    page,
+    notifAnsi,
+    'docs/tui-notifications.png',
+    'awsmanager — AWS Account Notifications'
+  );
 });

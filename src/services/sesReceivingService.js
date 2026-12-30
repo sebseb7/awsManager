@@ -37,9 +37,20 @@ export const SES_FORWARDER_PREFIX = 'awsmanager-ses-fwd-';
 export const SES_FORWARDER_ROLE_PATH = '/ses-forwarder-roles/';
 const SES_FORWARDER_ROLE_PREFIX = 'awsmanager-ses-forwarder-';
 const SES_FORWARDER_POLICY_NAME = 'SesForwarderExecutionPolicy';
-const SES_FORWARDER_RUNTIME = 'nodejs22.x';
+export const SES_FORWARDER_RUNTIME = 'nodejs26.x';
+const SES_FORWARDER_MIN_NODE_MAJOR = 26;
 const SES_FORWARDER_HANDLER = 'index.handler';
 const SES_FORWARDER_STATEMENT_ID = 'AllowSESInvoke';
+
+export const isForwarderRuntimeOutdated = (runtime) => {
+  const trimmed = String(runtime || '').trim().toLowerCase();
+  if (!trimmed) return false;
+  const match = /^nodejs(\d+)\.x$/.exec(trimmed);
+  if (match) {
+    return Number(match[1]) < SES_FORWARDER_MIN_NODE_MAJOR;
+  }
+  return trimmed !== SES_FORWARDER_RUNTIME;
+};
 
 const SES_FORWARDER_LAMBDA_CODE = `import { S3Client, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { SESClient, SendRawEmailCommand } from '@aws-sdk/client-ses';
@@ -885,6 +896,7 @@ const hydrateForwardAction = async (lambda, functionName, functionArn) => {
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
+    const runtime = cfg.Runtime || '';
     return {
       functionName,
       functionArn,
@@ -892,6 +904,8 @@ const hydrateForwardAction = async (lambda, functionName, functionArn) => {
       forwardFrom: vars.FORWARD_FROM || '',
       subjectPrefix: vars.FORWARD_SUBJECT_PREFIX || '',
       deleteAfterForward: String(vars.DELETE_AFTER_FORWARD || '').toLowerCase() === 'true',
+      runtime,
+      runtimeOutdated: isForwarderRuntimeOutdated(runtime),
     };
   } catch {
     return {
@@ -901,8 +915,35 @@ const hydrateForwardAction = async (lambda, functionName, functionArn) => {
       forwardFrom: '',
       subjectPrefix: '',
       deleteAfterForward: false,
+      runtime: '',
+      runtimeOutdated: false,
     };
   }
+};
+
+export const upgradeSesForwarderRuntime = async (account, functionName) => {
+  const trimmed = String(functionName || '').trim();
+  if (!trimmed.startsWith(SES_FORWARDER_PREFIX)) {
+    throw new Error(
+      `Refusing to modify unmanaged Lambda function "${trimmed}". Only AWS Manager forwarders (${SES_FORWARDER_PREFIX}*) are supported.`
+    );
+  }
+  const lambda = createLambdaClient(account);
+  await waitForLambdaReady(lambda, trimmed);
+  try {
+    await lambda.send(
+      new UpdateFunctionConfigurationCommand({
+        FunctionName: trimmed,
+        Runtime: SES_FORWARDER_RUNTIME,
+      })
+    );
+  } catch (err) {
+    throw new Error(
+      `Failed to upgrade Lambda forwarder "${trimmed}" runtime to ${SES_FORWARDER_RUNTIME}: ${err.message}`
+    );
+  }
+  await waitForLambdaReady(lambda, trimmed);
+  return `Upgraded Lambda forwarder "${trimmed}" runtime to ${SES_FORWARDER_RUNTIME}.`;
 };
 
 const statementGrantsSesPut = (stmt, resourceArn) => {

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   Check,
@@ -467,8 +468,47 @@ export const SesReceivingView: React.FC<Props> = ({
     }
   };
 
+  const handleUpgradeForwarderRuntime = async (functionName: string) => {
+    setLoading(true);
+    try {
+      const msg = await api.upgradeSesForwarderRuntime(account.profile, functionName);
+      onSuccess(msg);
+      if (selectedSetName) {
+        await loadRuleSetDetail(selectedSetName);
+      }
+    } catch (err) {
+      onError(String(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleUpgradeAllForwarders = async () => {
+    const outdated = allRules
+      .map((r) => r.forwardAction)
+      .filter((f): f is NonNullable<typeof f> => Boolean(f && f.runtimeOutdated));
+    if (outdated.length === 0) return;
+    setLoading(true);
+    try {
+      for (const fwd of outdated) {
+        await api.upgradeSesForwarderRuntime(account.profile, fwd.functionName);
+      }
+      onSuccess(
+        `Upgraded ${outdated.length} SES forwarder Lambda${outdated.length === 1 ? '' : 's'} to nodejs26.x.`
+      );
+      if (selectedSetName) {
+        await loadRuleSetDetail(selectedSetName);
+      }
+    } catch (err) {
+      onError(String(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const selectedSetSummary = ruleSets.find((s) => s.name === selectedSetName) || null;
   const allRules = ruleSetDetail?.rules || [];
+  const outdatedForwarders = allRules.filter((r) => Boolean(r.forwardAction?.runtimeOutdated));
   const enabledCount = allRules.filter((r) => r.enabled).length;
   const disabledCount = allRules.length - enabledCount;
   const query = search.trim().toLowerCase();
@@ -585,6 +625,41 @@ export const SesReceivingView: React.FC<Props> = ({
               Total: <strong style={{ color: 'var(--text)' }}>{allRules.length}</strong>
             </span>
           </div>
+        </div>
+      )}
+
+      {outdatedForwarders.length > 0 && (
+        <div className="banner banner-warning ses-action-banner">
+          <div className="ses-action-banner-body">
+            <div className="ses-action-banner-title">
+              <AlertTriangle size={15} />
+              Outdated Lambda Forwarder Runtime ({outdatedForwarders.length})
+            </div>
+            <div className="ses-action-banner-desc">
+              {outdatedForwarders.length} SES forwarding Lambda
+              {outdatedForwarders.length === 1 ? ' uses' : 's use'} an older Node.js runtime (
+              <code className="mono">
+                {Array.from(
+                  new Set(
+                    outdatedForwarders
+                      .map((r) => r.forwardAction?.runtime)
+                      .filter(Boolean)
+                  )
+                ).join(', ')}
+              </code>
+              ). Upgrade to <code className="mono">nodejs26.x</code> (AWS support through Apr 2029).
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={loading}
+            onClick={handleUpgradeAllForwarders}
+          >
+            {outdatedForwarders.length > 1
+              ? `Upgrade All (${outdatedForwarders.length}) to nodejs26.x`
+              : 'Upgrade to nodejs26.x'}
+          </button>
         </div>
       )}
 
@@ -769,6 +844,34 @@ export const SesReceivingView: React.FC<Props> = ({
                                     Auto-delete S3
                                   </span>
                                 )}
+                                {rule.forwardAction.runtime &&
+                                  (rule.forwardAction.runtimeOutdated ? (
+                                    <button
+                                      type="button"
+                                      className="btn btn-sm"
+                                      style={{
+                                        borderColor: 'rgba(245, 158, 11, 0.45)',
+                                        color: 'var(--accent)',
+                                        fontSize: 11,
+                                      }}
+                                      disabled={loading}
+                                      title={`Upgrade ${rule.forwardAction.functionName} from ${rule.forwardAction.runtime} to nodejs26.x`}
+                                      onClick={() =>
+                                        handleUpgradeForwarderRuntime(
+                                          rule.forwardAction!.functionName
+                                        )
+                                      }
+                                    >
+                                      {rule.forwardAction.runtime} → nodejs26.x
+                                    </button>
+                                  ) : (
+                                    <span
+                                      className="badge mono"
+                                      style={{ fontSize: 10.5, color: 'var(--text-muted)' }}
+                                    >
+                                      {rule.forwardAction.runtime}
+                                    </span>
+                                  ))}
                               </div>
                             )}
                             {rule.otherActionTypes.length > 0 && (

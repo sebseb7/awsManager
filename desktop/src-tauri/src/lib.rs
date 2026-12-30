@@ -1,7 +1,10 @@
 mod aws_client;
+mod cost;
+mod domain_tester;
 mod ec2;
 mod iam;
 mod iot_webhooks;
+mod notifications;
 mod profiles;
 mod route53;
 mod s3;
@@ -9,12 +12,20 @@ mod ses;
 mod ses_receiving;
 mod ses_smtp;
 
+use cost::{
+    CostOverviewDto, DownloadedInvoicePdfDto, InvoicesOverviewDto, ServiceCostDetailDto,
+};
+use domain_tester::{
+    DomainCheckResultDto, DomainContactDto, DomainPriceInfoDto, RegisterDomainInput,
+    RegisterDomainResultDto, RegisteredDomainsOverviewDto,
+};
 use ec2::{AddRuleInput, Ec2InstanceDto, ElasticIpDto, InboundRuleDto, SecurityGroupDto};
 use iam::{BucketIamUserDto, CreatedIamUserDto};
 use iot_webhooks::{
     CreateIotChannelResultDto, CreatedIotDeviceKeyDto, IotDeviceKeyUserDto,
     IotWebhookChannelDto, IotWebhookOverviewDto, WebhookTestInput, WebhookTestResultDto,
 };
+use notifications::{NotificationDetailDto, NotificationsOverviewDto};
 use profiles::{AccountInput, AuthStatus, AwsProfile};
 use route53::{DnsRecordDto, HostedZoneDto, RecordInput};
 use s3::{BucketCorsDto, BucketDto, S3ObjectDto};
@@ -487,6 +498,14 @@ async fn ensure_ses_s3_bucket_policy(
 }
 
 #[tauri::command]
+async fn upgrade_ses_forwarder_runtime(
+    profile: String,
+    function_name: String,
+) -> Result<String, String> {
+    ses_receiving::upgrade_ses_forwarder_runtime(&profile, &function_name).await
+}
+
+#[tauri::command]
 async fn get_iot_webhook_overview(profile: String) -> Result<IotWebhookOverviewDto, String> {
     iot_webhooks::get_iot_webhook_overview(&profile).await
 }
@@ -574,6 +593,115 @@ async fn decommission_iot_security_warning(
     iot_webhooks::decommission_iot_security_warning(&profile, &kind, &resource_id).await
 }
 
+#[tauri::command]
+async fn get_cost_overview(
+    profile: String,
+    period: String,
+    group_by: String,
+    custom_start: Option<String>,
+    custom_end: Option<String>,
+) -> Result<CostOverviewDto, String> {
+    cost::get_cost_overview(
+        &profile,
+        &period,
+        &group_by,
+        custom_start.as_deref(),
+        custom_end.as_deref(),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn get_service_cost_details(
+    profile: String,
+    service_name: String,
+    start_date: String,
+    end_date: String,
+) -> Result<ServiceCostDetailDto, String> {
+    cost::get_service_cost_details(&profile, &service_name, &start_date, &end_date).await
+}
+
+#[tauri::command]
+async fn list_invoices(profile: String) -> Result<InvoicesOverviewDto, String> {
+    cost::list_invoices(&profile).await
+}
+
+#[tauri::command]
+async fn download_invoice_pdf(
+    profile: String,
+    invoice_id: String,
+    destination_path: String,
+) -> Result<DownloadedInvoicePdfDto, String> {
+    cost::download_invoice_pdf(&profile, &invoice_id, &destination_path).await
+}
+
+#[tauri::command]
+async fn check_domain(
+    profile: String,
+    query: String,
+    include_suggestions: bool,
+    only_available: bool,
+    suggestion_count: Option<i32>,
+) -> Result<DomainCheckResultDto, String> {
+    domain_tester::check_domain(
+        &profile,
+        &query,
+        include_suggestions,
+        only_available,
+        suggestion_count,
+    )
+    .await
+}
+
+#[tauri::command]
+async fn list_tld_prices(
+    profile: String,
+    tld_filter: Option<String>,
+) -> Result<Vec<DomainPriceInfoDto>, String> {
+    domain_tester::list_tld_prices(&profile, tld_filter.as_deref()).await
+}
+
+#[tauri::command]
+async fn list_registered_domains(
+    profile: String,
+) -> Result<RegisteredDomainsOverviewDto, String> {
+    domain_tester::list_registered_domains(&profile).await
+}
+
+#[tauri::command]
+async fn get_domain_contact_template(
+    profile: String,
+    domain_name: String,
+) -> Result<DomainContactDto, String> {
+    domain_tester::get_domain_contact_template(&profile, &domain_name).await
+}
+
+#[tauri::command]
+async fn register_domain(
+    profile: String,
+    input: RegisterDomainInput,
+) -> Result<RegisterDomainResultDto, String> {
+    domain_tester::register_domain(&profile, input).await
+}
+
+#[tauri::command]
+async fn list_notifications(
+    profile: String,
+    max_items: Option<i32>,
+) -> Result<NotificationsOverviewDto, String> {
+    notifications::list_notifications(&profile, max_items).await
+}
+
+#[tauri::command]
+async fn get_notification_detail(
+    profile: String,
+    arn: String,
+    category: String,
+    hub_region: Option<String>,
+) -> Result<NotificationDetailDto, String> {
+    notifications::get_notification_detail(&profile, &arn, &category, hub_region.as_deref()).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -642,6 +770,7 @@ pub fn run() {
             delete_ses_receipt_rule,
             reorder_ses_receipt_rule_set,
             ensure_ses_s3_bucket_policy,
+            upgrade_ses_forwarder_runtime,
             get_iot_webhook_overview,
             create_iot_webhook_channel,
             rotate_iot_webhook_secret,
@@ -652,7 +781,18 @@ pub fn run() {
             recreate_iot_device_key,
             revoke_iot_device_key,
             send_test_iot_webhook,
-            decommission_iot_security_warning
+            decommission_iot_security_warning,
+            get_cost_overview,
+            get_service_cost_details,
+            list_invoices,
+            download_invoice_pdf,
+            check_domain,
+            list_tld_prices,
+            list_registered_domains,
+            get_domain_contact_template,
+            register_domain,
+            list_notifications,
+            get_notification_detail
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

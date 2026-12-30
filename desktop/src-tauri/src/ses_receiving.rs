@@ -23,8 +23,25 @@ pub const SES_FORWARDER_PREFIX: &str = "awsmanager-ses-fwd-";
 pub const SES_FORWARDER_ROLE_PATH: &str = "/ses-forwarder-roles/";
 pub const SES_FORWARDER_ROLE_PREFIX: &str = "awsmanager-ses-forwarder-";
 pub const SES_FORWARDER_POLICY_NAME: &str = "SesForwarderExecutionPolicy";
+pub const SES_FORWARDER_RUNTIME_STR: &str = "nodejs26.x";
+pub const SES_FORWARDER_MIN_NODE_MAJOR: u32 = 26;
 pub const SES_FORWARDER_HANDLER: &str = "index.handler";
 pub const SES_FORWARDER_STATEMENT_ID: &str = "AllowSESInvoke";
+
+pub fn is_forwarder_runtime_outdated(runtime: &str) -> bool {
+    let trimmed = runtime.trim().to_ascii_lowercase();
+    if trimmed.is_empty() {
+        return false;
+    }
+    if let Some(rest) = trimmed.strip_prefix("nodejs") {
+        if let Some(major_str) = rest.strip_suffix(".x") {
+            if let Ok(major) = major_str.parse::<u32>() {
+                return major < SES_FORWARDER_MIN_NODE_MAJOR;
+            }
+        }
+    }
+    trimmed != SES_FORWARDER_RUNTIME_STR
+}
 
 const SES_FORWARDER_LAMBDA_CODE: &str = r#"import { S3Client, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { SESClient, SendRawEmailCommand } from '@aws-sdk/client-ses';
@@ -252,6 +269,8 @@ pub struct SesForwardActionDto {
     pub forward_from: String,
     pub subject_prefix: String,
     pub delete_after_forward: bool,
+    pub runtime: String,
+    pub runtime_outdated: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -939,7 +958,7 @@ async fn ensure_ses_forwarder_lambda(
             .function_name(&function_name)
             .role(&role_arn)
             .handler(SES_FORWARDER_HANDLER)
-            .runtime(Runtime::Nodejs22x)
+            .runtime(Runtime::Nodejs26x)
             .timeout(30)
             .memory_size(256)
             .environment(env)
@@ -974,7 +993,7 @@ async fn ensure_ses_forwarder_lambda(
             match lambda
                 .create_function()
                 .function_name(&function_name)
-                .runtime(Runtime::Nodejs22x)
+                .runtime(Runtime::Nodejs26x)
                 .role(&role_arn)
                 .handler(SES_FORWARDER_HANDLER)
                 .code(code)
@@ -1089,6 +1108,11 @@ async fn hydrate_forward_action(
                 .and_then(|m| m.get("DELETE_AFTER_FORWARD"))
                 .map(|s| s.eq_ignore_ascii_case("true"))
                 .unwrap_or(false);
+            let runtime = cfg
+                .runtime()
+                .map(|r| r.as_str().to_string())
+                .unwrap_or_default();
+            let runtime_outdated = is_forwarder_runtime_outdated(&runtime);
             SesForwardActionDto {
                 function_name,
                 function_arn,
@@ -1096,6 +1120,8 @@ async fn hydrate_forward_action(
                 forward_from,
                 subject_prefix,
                 delete_after_forward,
+                runtime,
+                runtime_outdated,
             }
         }
         Err(_) => SesForwardActionDto {
@@ -1105,8 +1131,48 @@ async fn hydrate_forward_action(
             forward_from: String::new(),
             subject_prefix: String::new(),
             delete_after_forward: false,
+            runtime: String::new(),
+            runtime_outdated: false,
         },
     }
+}
+
+pub async fn upgrade_ses_forwarder_runtime(
+    profile: &str,
+    function_name: &str,
+) -> Result<String, String> {
+    let trimmed = function_name.trim();
+    if !trimmed.starts_with(SES_FORWARDER_PREFIX) {
+        return Err(format!(
+            "Refusing to modify unmanaged Lambda function \"{}\". Only AWS Manager forwarders ({}*) are supported.",
+            trimmed, SES_FORWARDER_PREFIX
+        ));
+    }
+
+    let config = build_sdk_config(profile, None).await?;
+    let lambda = LambdaClient::new(&config);
+
+    wait_for_lambda_ready(&lambda, trimmed).await?;
+    lambda
+        .update_function_configuration()
+        .function_name(trimmed)
+        .runtime(Runtime::Nodejs26x)
+        .send()
+        .await
+        .map_err(|e| {
+            format!(
+                "Failed to upgrade Lambda forwarder \"{}\" runtime to {}: {}",
+                trimmed,
+                SES_FORWARDER_RUNTIME_STR,
+                format_aws_err(&e)
+            )
+        })?;
+    wait_for_lambda_ready(&lambda, trimmed).await?;
+
+    Ok(format!(
+        "Upgraded Lambda forwarder \"{}\" runtime to {}.",
+        trimmed, SES_FORWARDER_RUNTIME_STR
+    ))
 }
 
 fn statement_grants_ses_put(stmt: &Value, resource_arn: &str) -> bool {
@@ -2439,5 +2505,15 @@ mod tests {
         assert_eq!(stmts2[3]["Sid"], "S3DeleteInbound");
         assert_eq!(stmts2[3]["Action"], json!(["s3:DeleteObject"]));
         assert_eq!(stmts2[3]["Resource"], json!(["arn:aws:s3:::acme-backups-prod/*"]));
+    }
+
+    #[test]
+    fn test_is_forwarder_runtime_outdated() {
+        assert!(is_forwarder_runtime_outdated("nodejs20.x"));
+        assert!(is_forwarder_runtime_outdated("nodejs22.x"));
+        assert!(is_forwarder_runtime_outdated("nodejs24.x"));
+        assert!(!is_forwarder_runtime_outdated("nodejs26.x"));
+        assert!(!is_forwarder_runtime_outdated("nodejs28.x"));
+        assert!(!is_forwarder_runtime_outdated(""));
     }
 }

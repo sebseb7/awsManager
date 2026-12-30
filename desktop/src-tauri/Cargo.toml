@@ -1,6 +1,6 @@
 [package]
 name = "awsmanager"
-version = "3.0.0"
+version = "3.1.0"
 description = "Desktop UI for managing AWS Route53, EC2 Security Groups, S3 Buckets, and AWS Profiles"
 authors = ["sebseb7"]
 edition = "2021"
@@ -32,6 +32,10 @@ aws-sdk-lambda = "1"
 aws-sdk-sts = "1"
 aws-sdk-apigateway = "1"
 aws-sdk-iot = "1"
+aws-sdk-costexplorer = "1"
+aws-sdk-invoicing = "1"
+aws-sdk-route53domains = "1"
+aws-sdk-notifications = "1"
 base64 = "0.23"
 getrandom = "0.3"
 hmac = "0.13"

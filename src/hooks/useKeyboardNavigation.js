@@ -1,6 +1,6 @@
 import { useInput } from 'ink';
 
-const LIST_SCREENS = ['records', 'rules', 'manage-accounts', 's3-buckets', 's3-objects', 's3-keys', 'ses-identities', 'ses-keys', 'ses-receiving', 'ec2-instances', 'iot-webhooks', 'iot-keys'];
+const LIST_SCREENS = ['records', 'rules', 'manage-accounts', 's3-buckets', 's3-objects', 's3-keys', 'ses-identities', 'ses-keys', 'ses-receiving', 'ec2-instances', 'iot-webhooks', 'iot-keys', 'cost', 'domain-tester', 'notifications'];
 
 /**
  * Custom hook for handling global keyboard navigation
@@ -34,6 +34,7 @@ export const useKeyboardNavigation = (navigationState, navigationActions) => {
     handleTestSesSmtp,
     handleOpenSesReceiving,
     handleToggleSesRule,
+    handleUpgradeSesForwarder,
     handleMoveSesRuleUp,
     handleMoveSesRuleDown,
     handleEnsureSesBucketPolicy,
@@ -54,6 +55,20 @@ export const useKeyboardNavigation = (navigationState, navigationActions) => {
     handleRotateIotSecret,
     handleTestIotWebhook,
     handleDecommissionIotWarning,
+    handleCostTabSwitch,
+    handleCostCyclePeriod,
+    handleCostCycleGroupBy,
+    handleCostRefresh,
+    handleCostSelectRow,
+    handleCostDownloadInvoice,
+    handleDomainTabSwitch,
+    handleDomainOpenSearch,
+    handleDomainToggleOnlyAvail,
+    handleDomainOpenBuy,
+    handleDomainRefresh,
+    handleNotificationsOpenDetail,
+    handleNotificationsCycleFilter,
+    handleNotificationsRefresh,
     handleDeleteRecord,
     handleUpArrow,
     handleDownArrow,
@@ -170,6 +185,10 @@ export const useKeyboardNavigation = (navigationState, navigationActions) => {
         handleToggleSesRule?.();
         return;
       }
+      if (input === 'u' && records.length > 0) {
+        handleUpgradeSesForwarder?.();
+        return;
+      }
       if (input === '[' && records.length > 0) {
         handleMoveSesRuleUp?.();
         return;
@@ -244,6 +263,58 @@ export const useKeyboardNavigation = (navigationState, navigationActions) => {
       }
       if (input === 'r' && records.length > 0) {
         handleRecreateKey?.();
+        return;
+      }
+    }
+
+    // Handle AWS Cost & Invoices screen keys
+    if (screen === 'cost' && !showAddRecord) {
+      if (key.tab) {
+        handleCostTabSwitch?.();
+        return;
+      }
+      if (input === 'p') {
+        handleCostCyclePeriod?.();
+        return;
+      }
+      if (input === 'g') {
+        handleCostCycleGroupBy?.();
+        return;
+      }
+      if (input === 'r') {
+        handleCostRefresh?.();
+        return;
+      }
+      if (key.return && records.length > 0) {
+        handleCostSelectRow?.();
+        return;
+      }
+      if (input === 'd' && records.length > 0) {
+        handleCostDownloadInvoice?.();
+        return;
+      }
+    }
+
+    // Handle Domain Tester & Registrar screen keys
+    if (screen === 'domain-tester' && !showAddRecord) {
+      if (key.tab) {
+        handleDomainTabSwitch?.();
+        return;
+      }
+      if (input === 's' || input === '/') {
+        handleDomainOpenSearch?.();
+        return;
+      }
+      if (input === 'o') {
+        handleDomainToggleOnlyAvail?.();
+        return;
+      }
+      if (input === 'b' && records.length > 0) {
+        handleDomainOpenBuy?.();
+        return;
+      }
+      if (input === 'r') {
+        handleDomainRefresh?.();
         return;
       }
     }
@@ -335,8 +406,24 @@ export const useKeyboardNavigation = (navigationState, navigationActions) => {
       }
     }
 
-    // Handle 'd' to delete on list screens
-    if (input === 'd' && LIST_SCREENS.includes(screen) && !showAddRecord && records.length > 0) {
+    // Handle AWS Account Notifications screen keys
+    if (screen === 'notifications' && !showAddRecord) {
+      if (key.return && records.length > 0) {
+        handleNotificationsOpenDetail?.();
+        return;
+      }
+      if (input === 'f' || key.tab) {
+        handleNotificationsCycleFilter?.();
+        return;
+      }
+      if (input === 'r') {
+        handleNotificationsRefresh?.();
+        return;
+      }
+    }
+
+    // Handle 'd' to delete on list screens (cost, domain-tester, notifications handle 'd' themselves)
+    if (input === 'd' && LIST_SCREENS.includes(screen) && screen !== 'cost' && screen !== 'domain-tester' && screen !== 'notifications' && !showAddRecord && records.length > 0) {
       handleDeleteRecord();
       return;
     }

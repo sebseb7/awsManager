@@ -7,21 +7,33 @@ import type {
   AwsProfile,
   BucketCorsResult,
   BucketIamUser,
+  CostOverview,
   CreateIotChannelResult,
   CreatedIamUser,
   CreatedIotDeviceKey,
   CreatedSesSenderKey,
   DnsRecord,
+  DomainCheckResult,
+  DomainContact,
+  DomainPriceInfo,
+  DownloadedInvoicePdf,
   Ec2Instance,
   ElasticIp,
   HostedZone,
   InboundRule,
+  InvoicesOverview,
   IotDeviceKeyUser,
   IotWebhookChannel,
   IotWebhookOverview,
+  NotificationDetail,
+  NotificationsOverview,
+  RegisterDomainInput,
+  RegisterDomainResult,
+  RegisteredDomainsOverview,
   S3Bucket,
   S3Object,
   SecurityGroup,
+  ServiceCostDetail,
   SesIdentity,
   SesReceiptRuleInput,
   SesReceiptRuleSetDetail,
@@ -220,6 +232,8 @@ export const api = {
     invoke<string>('reorder_ses_receipt_rule_set', { profile, ruleSetName, ruleNames }),
   ensureSesS3BucketPolicy: (profile: string, bucketName: string) =>
     invoke<string>('ensure_ses_s3_bucket_policy', { profile, bucketName }),
+  upgradeSesForwarderRuntime: (profile: string, functionName: string) =>
+    invoke<string>('upgrade_ses_forwarder_runtime', { profile, functionName }),
 
   // AWS IoT Core + API Gateway Zero-Lambda Webhooks
   getIotWebhookOverview: (profile: string) =>
@@ -262,6 +276,84 @@ export const api = {
     invoke<WebhookTestResult>('send_test_iot_webhook', { input }),
   decommissionIotSecurityWarning: (profile: string, kind: string, resourceId: string) =>
     invoke<string>('decommission_iot_security_warning', { profile, kind, resourceId }),
+
+  // AWS Cost Explorer & Invoicing
+  getCostOverview: (
+    profile: string,
+    period: string,
+    groupBy: string,
+    customStart?: string | null,
+    customEnd?: string | null
+  ) =>
+    invoke<CostOverview>('get_cost_overview', {
+      profile,
+      period,
+      groupBy,
+      customStart: customStart?.trim() ? customStart.trim() : null,
+      customEnd: customEnd?.trim() ? customEnd.trim() : null,
+    }),
+  getServiceCostDetails: (
+    profile: string,
+    serviceName: string,
+    startDate: string,
+    endDate: string
+  ) =>
+    invoke<ServiceCostDetail>('get_service_cost_details', {
+      profile,
+      serviceName,
+      startDate,
+      endDate,
+    }),
+  listInvoices: (profile: string) => invoke<InvoicesOverview>('list_invoices', { profile }),
+  downloadInvoicePdf: (profile: string, invoiceId: string, destinationPath: string) =>
+    invoke<DownloadedInvoicePdf>('download_invoice_pdf', {
+      profile,
+      invoiceId,
+      destinationPath,
+    }),
+
+  // Domain Tester & Registrar (Route 53 Domains)
+  checkDomain: (
+    profile: string,
+    query: string,
+    includeSuggestions = true,
+    onlyAvailable = false,
+    suggestionCount = 12
+  ) =>
+    invoke<DomainCheckResult>('check_domain', {
+      profile,
+      query,
+      includeSuggestions,
+      onlyAvailable,
+      suggestionCount,
+    }),
+  listTldPrices: (profile: string, tldFilter?: string | null) =>
+    invoke<DomainPriceInfo[]>('list_tld_prices', {
+      profile,
+      tldFilter: tldFilter?.trim() ? tldFilter.trim() : null,
+    }),
+  listRegisteredDomains: (profile: string) =>
+    invoke<RegisteredDomainsOverview>('list_registered_domains', { profile }),
+  getDomainContactTemplate: (profile: string, domainName: string) =>
+    invoke<DomainContact>('get_domain_contact_template', { profile, domainName }),
+  registerDomain: (profile: string, input: RegisterDomainInput) =>
+    invoke<RegisterDomainResult>('register_domain', { profile, input }),
+
+  // AWS Account Notifications (User Notifications / Health / Billing)
+  listNotifications: (profile: string, maxItems = 50) =>
+    invoke<NotificationsOverview>('list_notifications', { profile, maxItems }),
+  getNotificationDetail: (
+    profile: string,
+    arn: string,
+    category: string,
+    hubRegion?: string | null
+  ) =>
+    invoke<NotificationDetail>('get_notification_detail', {
+      profile,
+      arn,
+      category,
+      hubRegion: hubRegion?.trim() ? hubRegion.trim() : null,
+    }),
 
   // Native file dialogs
   pickUploadFile: async (): Promise<string | null> => {

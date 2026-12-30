@@ -18,6 +18,14 @@ import {
   DUMMY_SES_RECEIPT_RULES,
   DUMMY_IOT_WEBHOOK_OVERVIEW,
   DUMMY_IOT_DEVICE_KEYS,
+  DUMMY_COST_OVERVIEW,
+  DUMMY_SERVICE_COST_DETAIL,
+  DUMMY_INVOICES_OVERVIEW,
+  DUMMY_DOMAIN_CHECK_RESULT,
+  DUMMY_TLD_PRICES,
+  DUMMY_REGISTERED_DOMAINS_OVERVIEW,
+  DUMMY_NOTIFICATIONS_OVERVIEW,
+  DUMMY_NOTIFICATION_DETAIL,
 } from './fixtures/dummyData.mjs';
 
 mkdirSync('docs', { recursive: true });
@@ -42,6 +50,14 @@ test.beforeEach(async ({ page }) => {
       sesReceiptRules,
       iotOverview,
       iotDeviceKeys,
+      costOverview,
+      serviceCostDetail,
+      invoicesOverview,
+      domainCheckResult,
+      tldPrices,
+      registeredDomainsOverview,
+      notificationsOverview,
+      notificationDetail,
     }) => {
       let currentProfiles = structuredClone(profiles);
       let currentRecords = structuredClone(records);
@@ -58,6 +74,7 @@ test.beforeEach(async ({ page }) => {
       let currentEips = structuredClone(elasticIps);
       let currentIotOverview = structuredClone(iotOverview);
       let currentIotKeys = structuredClone(iotDeviceKeys);
+      let currentOwnedDomains = structuredClone(registeredDomainsOverview);
       let vaultPin = '482910';
       let hasPin = true;
       let unlocked = false;
@@ -514,6 +531,8 @@ test.beforeEach(async ({ page }) => {
                       forwardFrom: inp.forwardFrom || '',
                       subjectPrefix: inp.forwardSubjectPrefix || '',
                       deleteAfterForward: Boolean(inp.forwardDeleteFromS3),
+                      runtime: 'nodejs26.x',
+                      runtimeOutdated: false,
                     }
                   : null;
               rules.push({
@@ -553,6 +572,8 @@ test.beforeEach(async ({ page }) => {
                       forwardFrom: inp.forwardFrom || '',
                       subjectPrefix: inp.forwardSubjectPrefix || '',
                       deleteAfterForward: Boolean(inp.forwardDeleteFromS3),
+                      runtime: 'nodejs26.x',
+                      runtimeOutdated: false,
                     }
                   : null;
               currentRulesBySet[args.ruleSetName] = rules.map((r) =>
@@ -598,6 +619,23 @@ test.beforeEach(async ({ page }) => {
             }
             case 'ensure_ses_s3_bucket_policy': {
               return `Applied AllowSESPuts bucket policy to S3 bucket "${args.bucketName}".`;
+            }
+            case 'upgrade_ses_forwarder_runtime': {
+              for (const setName of Object.keys(currentRulesBySet)) {
+                currentRulesBySet[setName] = (currentRulesBySet[setName] || []).map((r) =>
+                  r.forwardAction?.functionName === args.functionName
+                    ? {
+                        ...r,
+                        forwardAction: {
+                          ...r.forwardAction,
+                          runtime: 'nodejs26.x',
+                          runtimeOutdated: false,
+                        },
+                      }
+                    : r
+                );
+              }
+              return `Upgraded Lambda forwarder "${args.functionName}" runtime to nodejs26.x.`;
             }
             case 'get_iot_webhook_overview': {
               return structuredClone(currentIotOverview);
@@ -757,6 +795,103 @@ test.beforeEach(async ({ page }) => {
               );
               return `Detached and deleted wildcard IoT Policy "${args.resourceId}".`;
             }
+            case 'get_cost_overview': {
+              return {
+                ...structuredClone(costOverview),
+                period: args.period || 'mtd',
+                groupBy: args.groupBy || 'SERVICE',
+              };
+            }
+            case 'get_service_cost_details': {
+              return {
+                ...structuredClone(serviceCostDetail),
+                serviceName: args.serviceName || serviceCostDetail.serviceName,
+              };
+            }
+            case 'list_invoices': {
+              return structuredClone(invoicesOverview);
+            }
+            case 'plugin:dialog|save': {
+              return `/tmp/${args.options?.defaultPath || 'aws-invoice.pdf'}`;
+            }
+            case 'download_invoice_pdf': {
+              return {
+                invoiceId: args.invoiceId,
+                savedPath: args.destinationPath,
+                bytesWritten: 84210,
+                supplementalCount: 0,
+              };
+            }
+            case 'check_domain': {
+              const q = String(args.query || '').trim().toLowerCase();
+              const base = structuredClone(domainCheckResult);
+              if (!q || q === 'cloudforge.dev' || q === 'cloudforge') {
+                return base;
+              }
+              const domainName = q.includes('.') ? q : `${q}.com`;
+              const tld = domainName.split('.').pop() || 'com';
+              return {
+                ...base,
+                query: q,
+                domainName,
+                tld,
+              };
+            }
+            case 'list_tld_prices': {
+              return structuredClone(tldPrices);
+            }
+            case 'list_registered_domains': {
+              return structuredClone(currentOwnedDomains);
+            }
+            case 'get_domain_contact_template': {
+              return {
+                firstName: 'Ada',
+                lastName: 'Lovelace',
+                contactType: 'COMPANY',
+                organizationName: 'Acme Cloud GmbH',
+                addressLine1: 'Friedrichstr. 123',
+                addressLine2: '',
+                city: 'Berlin',
+                state: 'BE',
+                countryCode: 'DE',
+                zipCode: '10117',
+                phoneNumber: '+49.30123456',
+                email: 'domains@example.com',
+              };
+            }
+            case 'register_domain': {
+              const inp = args.input || {};
+              const opId = 'op-2026-newreg01';
+              currentOwnedDomains.domains.push({
+                domainName: inp.domainName,
+                autoRenew: Boolean(inp.autoRenew),
+                transferLock: true,
+                expiry: '2027-12-30T16:00:00Z',
+              });
+              currentOwnedDomains.operations.unshift({
+                operationId: opId,
+                domainName: inp.domainName,
+                operationType: 'REGISTER_DOMAIN',
+                status: 'SUBMITTED',
+                statusFlag: '',
+                message: 'Registration submitted to registry',
+                submittedDate: '2026-12-30T16:00:00Z',
+                lastUpdatedDate: '2026-12-30T16:00:00Z',
+              });
+              return {
+                domainName: inp.domainName,
+                operationId: opId,
+                durationInYears: inp.durationInYears || 1,
+                autoRenew: Boolean(inp.autoRenew),
+                message: `Submitted registration for "${inp.domainName}" (${inp.durationInYears || 1} yr, auto-renew ${inp.autoRenew ? 'ON' : 'OFF'}). Operation ID: ${opId}. Route 53 will also create a hosted zone once registration completes.`,
+              };
+            }
+            case 'list_notifications': {
+              return structuredClone(notificationsOverview);
+            }
+            case 'get_notification_detail': {
+              return structuredClone(notificationDetail);
+            }
             default:
               return [];
           }
@@ -781,6 +916,14 @@ test.beforeEach(async ({ page }) => {
       sesReceiptRules: DUMMY_SES_RECEIPT_RULES,
       iotOverview: DUMMY_IOT_WEBHOOK_OVERVIEW,
       iotDeviceKeys: DUMMY_IOT_DEVICE_KEYS,
+      costOverview: DUMMY_COST_OVERVIEW,
+      serviceCostDetail: DUMMY_SERVICE_COST_DETAIL,
+      invoicesOverview: DUMMY_INVOICES_OVERVIEW,
+      domainCheckResult: DUMMY_DOMAIN_CHECK_RESULT,
+      tldPrices: DUMMY_TLD_PRICES,
+      registeredDomainsOverview: DUMMY_REGISTERED_DOMAINS_OVERVIEW,
+      notificationsOverview: DUMMY_NOTIFICATIONS_OVERVIEW,
+      notificationDetail: DUMMY_NOTIFICATION_DETAIL,
     }
   );
 });
@@ -1000,7 +1143,14 @@ test('Desktop App: Route53, EC2, S3 IAM Keys (multiple read / single write), QR 
   await expect(page.getByText('acme-inbound-mail').first()).toBeVisible();
   await expect(page.getByText('founder@gmail.com').first()).toBeVisible();
   await expect(page.getByText('Auto-delete S3').first()).toBeVisible();
+  await expect(page.getByText('Outdated Lambda Forwarder Runtime (1)')).toBeVisible();
   await page.screenshot({ path: 'docs/desktop-ses-receiving.png' });
+
+  // Upgrade outdated nodejs22.x forwarder Lambda to nodejs26.x
+  await page.getByRole('button', { name: /Upgrade.*to nodejs26\.x/i }).click();
+  await expect(page.getByText(/Upgraded 1 SES forwarder Lambda to nodejs26\.x\./)).toBeVisible();
+  await expect(page.getByText('Outdated Lambda Forwarder Runtime')).toHaveCount(0);
+  await expect(page.getByText('nodejs26.x', { exact: true }).first()).toBeVisible();
 
   // Toggle legacy.example.com Disabled -> Enabled
   const legacyRuleRow = page.locator('tr', { hasText: 'legacy.example.com' });
@@ -1064,6 +1214,76 @@ test('Desktop App: Route53, EC2, S3 IAM Keys (multiple read / single write), QR 
   await expect(page.getByText(/HTTP 200 \(17 ms\)/)).toBeVisible();
   await page.getByRole('button', { name: 'Done', exact: true }).click();
 
+  // 5e. AWS Cost & Invoices (Cost Explorer details, forecast, usage drilldown & Invoice PDF download)
+  await page.getByRole('button', { name: /Cost & Invoices/i }).click();
+  await expect(page.getByText('$248.65')).toBeVisible();
+  await expect(page.getByText('$257.20')).toBeVisible();
+  await expect(page.getByText('Amazon Elastic Compute Cloud - Compute')).toBeVisible();
+  await page.screenshot({ path: 'docs/desktop-cost.png' });
+
+  // Drill down into EC2 service usage breakdown
+  const ec2CostRow = page.locator('tr', { hasText: 'Amazon Elastic Compute Cloud - Compute' });
+  await ec2CostRow.getByRole('button', { name: /Usage/i }).click();
+  await expect(page.getByText('EUC1-BoxUsage:c6i.large')).toBeVisible();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+
+  // Switch to Invoices tab -> inspect details & download PDF
+  await page.getByRole('tab', { name: /Invoices \(2\)/i }).click();
+  await expect(page.getByRole('cell', { name: 'EU26-4819203' })).toBeVisible();
+  await expect(page.getByText('€248.25').first()).toBeVisible();
+  const invRow = page.locator('tr', { hasText: 'EU26-4819203' });
+  await invRow.getByRole('button', { name: /PDF/i }).click();
+  await expect(page.getByText(/Saved invoice EU26-4819203 PDF/)).toBeVisible();
+
+  // 5f. Domain Tester & Registrar (Availability check, TLD pricing, contact prefill & buy flow)
+  await page.getByRole('button', { name: /Domain Tester/i }).click();
+  await page
+    .getByPlaceholder(/Check domain availability & cost/i)
+    .fill('cloudforge.dev');
+  await page.getByRole('button', { name: /Check Domain/i }).click();
+  await expect(page.getByText('cloudforge.dev', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('Available to register via Amazon Route 53.')).toBeVisible();
+  await expect(page.getByText('cloudforge.ai')).toBeVisible();
+  await expect(page.getByText('$75.00').first()).toBeVisible();
+  await page.screenshot({ path: 'docs/desktop-domain-tester.png' });
+
+  // Open Buy modal -> prefill contact from existing domain -> confirm charge -> register
+  await page.getByRole('button', { name: /Buy Domain \(\$14\.00\/yr\)/i }).click();
+  await expect(page.getByText(/Real AWS purchase/i)).toBeVisible();
+  await page.getByLabel(/Prefill Contact from Existing Domain/i).selectOption('example.com');
+  await expect(page.getByLabel(/First Name/i)).toHaveValue('Ada');
+  await expect(page.getByLabel(/Phone/i)).toHaveValue('+49.30123456');
+  await page.getByLabel(/I confirm I want to register/i).check();
+  await page.getByRole('button', { name: /Register Domain \(\$14\.00 USD\)/i }).click();
+  await expect(page.getByText(/Submitted registration for "cloudforge\.dev"/)).toBeVisible();
+
+  // Verify TLD Pricing tab and My Domains & Ops tab show newly submitted registration
+  await page.getByRole('tab', { name: /TLD Pricing/i }).click();
+  await expect(
+    page.getByRole('region', { name: 'TLD Pricing Table' }).getByText('.de', { exact: true })
+  ).toBeVisible();
+  await page.getByRole('tab', { name: /My Domains & Ops/i }).click();
+  await expect(page.getByText('op-2026-newreg01', { exact: true })).toBeVisible();
+
+  // 5g. AWS Account Notifications (Topbar Bell + Notifications Center + Full Event Modal)
+  const bellBtn = page.getByRole('button', { name: /Account Notifications \(2 alerts\)/i });
+  await expect(bellBtn).toBeVisible();
+  await bellBtn.click();
+  await expect(
+    page.getByText('[Action Required] AWS Lambda end of support for Node.js 22 [EU-CENTRAL-1]')
+  ).toBeVisible();
+  await expect(
+    page.getByText('AWS Billing Statement Available — Invoice #EU26-4819203 (2026-11)')
+  ).toBeVisible();
+  await page.screenshot({ path: 'docs/desktop-notifications.png' });
+
+  // Open full notification details modal
+  const healthRow = page.locator('tr', { hasText: 'Node.js 22' });
+  await healthRow.getByRole('button', { name: 'Read', exact: true }).click();
+  await expect(page.getByText('View in AWS Health Dashboard')).toBeVisible();
+  await expect(page.getByText(/Upgrade these functions to a supported Lambda runtime/)).toBeVisible();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+
   // 6. AWS Accounts & IAM Permissions Guide
   await page.getByRole('button', { name: /AWS Accounts/i }).click();
   await expect(page.getByText('prod-aws')).toBeVisible();
@@ -1085,6 +1305,10 @@ test('Desktop App: Route53, EC2, S3 IAM Keys (multiple read / single write), QR 
   await expect(page.getByText('ses:*ReceiptRule*')).toBeVisible();
   await expect(page.getByText('s3:*BucketPolicy')).toBeVisible();
   await expect(page.getByText('s3:*BucketCORS')).toBeVisible();
+  await expect(page.getByText('ce:GetCost*')).toBeVisible();
+  await expect(page.getByText('invoicing:ListInvoiceSummaries')).toBeVisible();
+  await expect(page.getByText('route53domains:RegisterDomain')).toBeVisible();
+  await expect(page.getByText('notifications:List*')).toBeVisible();
   const policyText = await page.locator('pre.code-block').innerText();
   expect(policyText).not.toContain('"apigateway:*"');
   expect(policyText.replace(/\s+/g, '').length).toBeLessThanOrEqual(2048);

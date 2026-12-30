@@ -8,6 +8,7 @@ interface Props {
 export const IamPermissionsGuide: React.FC<Props> = ({ defaultExpanded = false }) => {
   const [expanded, setExpanded] = useState(defaultExpanded);
   const [includeRoute53, setIncludeRoute53] = useState(true);
+  const [includeDomainTester, setIncludeDomainTester] = useState(true);
   const [includeEc2Instances, setIncludeEc2Instances] = useState(true);
   const [includeEc2, setIncludeEc2] = useState(true);
   const [includeS3, setIncludeS3] = useState(true);
@@ -16,6 +17,8 @@ export const IamPermissionsGuide: React.FC<Props> = ({ defaultExpanded = false }
   const [includeSesForwarder, setIncludeSesForwarder] = useState(true);
   const [includeSesSmtpUsers, setIncludeSesSmtpUsers] = useState(true);
   const [includeIotWebhooks, setIncludeIotWebhooks] = useState(true);
+  const [includeCost, setIncludeCost] = useState(true);
+  const [includeNotifications, setIncludeNotifications] = useState(true);
   const [readOnly, setReadOnly] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -25,6 +28,35 @@ export const IamPermissionsGuide: React.FC<Props> = ({ defaultExpanded = false }
 
     if (includeRoute53) {
       wildcardActions.push('route53:ListHostedZones');
+    }
+
+    if (includeDomainTester) {
+      wildcardActions.push(
+        ...(readOnly
+          ? [
+              'route53domains:CheckDomain*',
+              'route53domains:GetDomain*',
+              'route53domains:List*',
+            ]
+          : [
+              'route53domains:CheckDomain*',
+              'route53domains:GetDomain*',
+              'route53domains:List*',
+              'route53domains:RegisterDomain',
+            ])
+      );
+    }
+
+    if (includeCost) {
+      wildcardActions.push(
+        'ce:GetCost*',
+        'invoicing:ListInvoiceSummaries',
+        'invoicing:GetInvoicePDF'
+      );
+    }
+
+    if (includeNotifications) {
+      wildcardActions.push('notifications:List*', 'notifications:Get*');
     }
 
     if (includeEc2Instances) {
@@ -205,6 +237,7 @@ export const IamPermissionsGuide: React.FC<Props> = ({ defaultExpanded = false }
     );
   }, [
     includeRoute53,
+    includeDomainTester,
     includeEc2Instances,
     includeEc2,
     includeS3,
@@ -213,6 +246,8 @@ export const IamPermissionsGuide: React.FC<Props> = ({ defaultExpanded = false }
     includeSesForwarder,
     includeSesSmtpUsers,
     includeIotWebhooks,
+    includeCost,
+    includeNotifications,
     readOnly,
   ]);
 
@@ -263,6 +298,14 @@ export const IamPermissionsGuide: React.FC<Props> = ({ defaultExpanded = false }
                 onChange={(e) => setIncludeRoute53(e.target.checked)}
               />
               <span>Route53 DNS</span>
+            </label>
+            <label className="perm-check">
+              <input
+                type="checkbox"
+                checked={includeDomainTester}
+                onChange={(e) => setIncludeDomainTester(e.target.checked)}
+              />
+              <span>Domain Tester &amp; Registrar</span>
             </label>
             <label className="perm-check">
               <input
@@ -329,6 +372,22 @@ export const IamPermissionsGuide: React.FC<Props> = ({ defaultExpanded = false }
                 onChange={(e) => setIncludeIotWebhooks(e.target.checked)}
               />
               <span>IoT Webhooks (API Gateway + IoT WSS)</span>
+            </label>
+            <label className="perm-check">
+              <input
+                type="checkbox"
+                checked={includeCost}
+                onChange={(e) => setIncludeCost(e.target.checked)}
+              />
+              <span>Cost &amp; Invoices (CE + Invoicing)</span>
+            </label>
+            <label className="perm-check">
+              <input
+                type="checkbox"
+                checked={includeNotifications}
+                onChange={(e) => setIncludeNotifications(e.target.checked)}
+              />
+              <span>Account Notifications (Health &amp; Events)</span>
             </label>
             <label className="perm-check perm-check-readonly">
               <input

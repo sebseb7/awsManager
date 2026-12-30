@@ -2,12 +2,15 @@ import React, { useState } from 'react';
 import { Box, Text, useInput } from 'ink';
 
 const RESOURCE_TYPES = [
+  { id: 'notifications', label: 'AWS Account Notifications (Health, Billing & Lifecycle Events)' },
   { id: 'route53', label: 'Route53 Hosted Zones (DNS Records)' },
+  { id: 'domain-tester', label: 'Domain Tester & Registrar (Availability, Pricing & Buy)' },
   { id: 'ec2-instances', label: 'EC2 Instances & Elastic IPs (State, IPs, Reboot, Lock)' },
   { id: 'ec2', label: 'EC2 Security Groups (Inbound Rules)' },
   { id: 's3', label: 'S3 Buckets (Buckets & Objects)' },
   { id: 'ses', label: 'Amazon SES (Identities, SMTP & Email Receiving)' },
   { id: 'iot-webhooks', label: 'IoT Webhooks (Zero-Lambda APIGW -> AWS IoT Core WSS & Pos420 QR)' },
+  { id: 'cost', label: 'AWS Cost & Invoices (Cost Details, Forecast & Invoice PDFs)' },
   { id: 'accounts', label: 'Manage AWS Accounts (Add / Edit / Remove)' },
 ];
 

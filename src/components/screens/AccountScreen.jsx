@@ -21,7 +21,13 @@ const AccountScreen = ({
         onSelect={(account) => {
           setSelectedAccount(account);
           // Navigate to the correct screen based on selected resource
-          if (selectedResource?.id === 'ec2-instances') {
+          if (selectedResource?.id === 'notifications') {
+            setScreen('notifications');
+          } else if (selectedResource?.id === 'domain-tester') {
+            setScreen('domain-tester');
+          } else if (selectedResource?.id === 'cost') {
+            setScreen('cost');
+          } else if (selectedResource?.id === 'ec2-instances') {
             setScreen('ec2-instances');
           } else if (selectedResource?.id === 'ec2') {
             setScreen('sg');

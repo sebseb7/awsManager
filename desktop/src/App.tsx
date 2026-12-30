@@ -1,32 +1,56 @@
 import React, { useEffect, useState } from 'react';
-import { Cloud, Cpu, Database, Globe, KeyRound, Lock, Mail, Radio, Shield, Unlock, X } from 'lucide-react';
+import {
+  Bell,
+  Cloud,
+  Cpu,
+  Database,
+  Globe,
+  KeyRound,
+  Lock,
+  Mail,
+  Radio,
+  Receipt,
+  Search,
+  Shield,
+  Unlock,
+  X,
+} from 'lucide-react';
 import { api } from './api';
 import { AccountsView } from './components/AccountsView';
+import { CostView } from './components/CostView';
+import { DomainTesterView } from './components/DomainTesterView';
 import { Ec2InstancesView } from './components/Ec2InstancesView';
 import { Ec2View } from './components/Ec2View';
 import { IotWebhooksView } from './components/IotWebhooksView';
+import { NotificationsView } from './components/NotificationsView';
 import { Route53View } from './components/Route53View';
 import { S3View } from './components/S3View';
 import { SesView } from './components/SesView';
-import type { AuthStatus, AwsProfile, NavSection } from './types';
+import type { AuthStatus, AwsProfile, NavSection, NotificationsOverview } from './types';
 
 const NAV_ITEMS: { id: NavSection; label: string; icon: React.ReactNode }[] = [
+  { id: 'notifications', label: 'Notifications', icon: <Bell size={16} /> },
   { id: 'route53', label: 'Route53 DNS', icon: <Globe size={16} /> },
+  { id: 'domain-tester', label: 'Domain Tester', icon: <Search size={16} /> },
   { id: 'ec2-instances', label: 'EC2 Instances & EIPs', icon: <Cpu size={16} /> },
   { id: 'ec2', label: 'EC2 Security Groups', icon: <Shield size={16} /> },
   { id: 's3', label: 'S3 Buckets', icon: <Database size={16} /> },
   { id: 'ses', label: 'Amazon SES', icon: <Mail size={16} /> },
   { id: 'iot-webhooks', label: 'IoT Webhooks', icon: <Radio size={16} /> },
+  { id: 'cost', label: 'Cost & Invoices', icon: <Receipt size={16} /> },
   { id: 'accounts', label: 'AWS Accounts', icon: <KeyRound size={16} /> },
 ];
 
 const TITLES: Record<NavSection, string> = {
+  notifications: 'AWS Account Notifications (Health, Billing & Events)',
   route53: 'Route53 Hosted Zones & DNS Records',
+  'domain-tester': 'Domain Tester & Registrar (Availability, Pricing & Buy)',
   'ec2-instances': 'EC2 Instances & Elastic IPs',
   ec2: 'EC2 Security Groups',
   s3: 'S3 Buckets & Objects',
   ses: 'Amazon SES Identities (Domains & Email Addresses)',
   'iot-webhooks': 'IoT Webhooks (API Gateway -> AWS IoT Core WebSockets)',
+  cost: 'AWS Cost & Invoices (Cost Details & Invoice PDFs)',
   accounts: 'AWS Credential Profiles',
 };
 
@@ -67,6 +91,7 @@ export function App() {
   const [unlocking, setUnlocking] = useState<boolean>(false);
   const [profiles, setProfiles] = useState<AwsProfile[]>([]);
   const [selectedProfileName, setSelectedProfileName] = useState<string>('');
+  const [notifOverview, setNotifOverview] = useState<NotificationsOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
@@ -194,6 +219,31 @@ export function App() {
   const activeAccount = profiles.find((p) => p.profile === selectedProfileName) || null;
   const isLocked = authChecked && authStatus.hasPin && !authStatus.unlocked;
 
+  // Quietly load account notifications badge on login / account switch (free AWS API)
+  useEffect(() => {
+    if (isLocked || !activeAccount) {
+      setNotifOverview(null);
+      return;
+    }
+    let cancelled = false;
+    api
+      .listNotifications(activeAccount.profile, 50)
+      .then((res) => {
+        if (!cancelled && res && typeof res === 'object' && 'notifications' in res) {
+          setNotifOverview(res);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setNotifOverview(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeAccount?.profile, isLocked]);
+
+  const notifTotalCount = notifOverview?.notifications?.length ?? 0;
+  const notifAlertCount = notifOverview?.alertCount ?? 0;
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -203,7 +253,7 @@ export function App() {
           </div>
           <div>
             <div className="brand-title">AWS Manager</div>
-            <div className="brand-sub">Desktop v3.0.0</div>
+            <div className="brand-sub">Desktop v3.1.0</div>
           </div>
         </div>
 
@@ -220,7 +270,15 @@ export function App() {
               }}
             >
               {item.icon}
-              {item.label}
+              <span style={{ flex: 1 }}>{item.label}</span>
+              {item.id === 'notifications' && !isLocked && notifTotalCount > 0 && (
+                <span
+                  className={`badge ${notifAlertCount > 0 ? 'badge-type' : 'badge-blue'}`}
+                  style={{ fontSize: 10.5, padding: '1px 6px' }}
+                >
+                  {notifAlertCount > 0 ? notifAlertCount : notifTotalCount}
+                </span>
+              )}
             </button>
           ))}
         </nav>
@@ -275,6 +333,31 @@ export function App() {
             <div className="account-bar">
               {profiles.length > 0 ? (
                 <>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${section === 'notifications' ? 'btn-primary' : ''}`}
+                    title="AWS Account Notifications"
+                    aria-label={
+                      notifTotalCount > 0
+                        ? `Account Notifications (${notifAlertCount > 0 ? `${notifAlertCount} alerts` : `${notifTotalCount} total`})`
+                        : 'Account Notifications'
+                    }
+                    onClick={() => {
+                      setSection('notifications');
+                      setError(null);
+                      setSuccess(null);
+                    }}
+                  >
+                    <Bell size={14} />
+                    {notifTotalCount > 0 && (
+                      <span
+                        className={`badge ${notifAlertCount > 0 ? 'badge-red' : 'badge-blue'}`}
+                        style={{ padding: '0 6px', fontSize: 11 }}
+                      >
+                        {notifAlertCount > 0 ? notifAlertCount : notifTotalCount}
+                      </span>
+                    )}
+                  </button>
                   <select
                     className="account-select"
                     value={selectedProfileName}
@@ -436,8 +519,18 @@ export function App() {
                 </button>
               </div>
             </div>
+          ) : section === 'notifications' ? (
+            <NotificationsView
+              account={activeAccount}
+              initialOverview={notifOverview}
+              onOverviewLoaded={setNotifOverview}
+              onError={showError}
+              onSuccess={showSuccess}
+            />
           ) : section === 'route53' ? (
             <Route53View account={activeAccount} onError={showError} onSuccess={showSuccess} />
+          ) : section === 'domain-tester' ? (
+            <DomainTesterView account={activeAccount} onError={showError} onSuccess={showSuccess} />
           ) : section === 'ec2-instances' ? (
             <Ec2InstancesView account={activeAccount} onError={showError} onSuccess={showSuccess} />
           ) : section === 'ec2' ? (
@@ -446,6 +539,8 @@ export function App() {
             <SesView account={activeAccount} onError={showError} onSuccess={showSuccess} />
           ) : section === 'iot-webhooks' ? (
             <IotWebhooksView account={activeAccount} onError={showError} onSuccess={showSuccess} />
+          ) : section === 'cost' ? (
+            <CostView account={activeAccount} onError={showError} onSuccess={showSuccess} />
           ) : (
             <S3View account={activeAccount} onError={showError} onSuccess={showSuccess} />
           )}

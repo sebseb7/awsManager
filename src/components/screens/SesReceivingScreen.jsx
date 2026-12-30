@@ -476,16 +476,23 @@ const SesReceivingScreen = ({
                 </Box>
                 {fwd && (
                   <Box>
-                    <Text dimColor>{'      ↳ '}</Text>
-                    <Text color="green">
-                      Forward →{' '}
-                      {fwd.forwardTo && fwd.forwardTo.length > 0
-                        ? fwd.forwardTo.join(', ')
-                        : fwd.functionName}
+                    <Text>
+                      <Text dimColor>{'      ↳ '}</Text>
+                      <Text color="green">
+                        Forward →{' '}
+                        {fwd.forwardTo && fwd.forwardTo.length > 0
+                          ? fwd.forwardTo.join(', ')
+                          : fwd.functionName}
+                      </Text>
+                      {fwd.forwardFrom ? <Text dimColor> (from {fwd.forwardFrom})</Text> : null}
+                      {fwd.subjectPrefix ? <Text color="yellow"> {fwd.subjectPrefix}</Text> : null}
+                      {fwd.deleteAfterForward ? <Text dimColor> [auto-del S3]</Text> : null}
+                      {fwd.runtimeOutdated && fwd.runtime ? (
+                        <Text color="yellow"> [{fwd.runtime} → u:nodejs26.x]</Text>
+                      ) : fwd.runtime ? (
+                        <Text dimColor> [{fwd.runtime}]</Text>
+                      ) : null}
                     </Text>
-                    {fwd.forwardFrom ? <Text dimColor> (from {fwd.forwardFrom})</Text> : null}
-                    {fwd.subjectPrefix ? <Text color="yellow"> {fwd.subjectPrefix}</Text> : null}
-                    {fwd.deleteAfterForward ? <Text dimColor> [auto-del S3]</Text> : null}
                   </Box>
                 )}
               </Box>
@@ -497,7 +504,7 @@ const SesReceivingScreen = ({
       {!isModalOpen && !loading && (
         <Box marginTop={1}>
           <Text dimColor>
-            ↑/↓ navigate | a add rule | e/Enter edit | t toggle | [/] reorder | b S3 policy | s switch set | c new set | x activate set | d delete | Esc back
+            ↑/↓ navigate | a add rule | e/Enter edit | t toggle | u upgrade Lambda | [/] reorder | b S3 policy | s switch set | c new set | x activate set | d delete | Esc back
           </Text>
         </Box>
       )}

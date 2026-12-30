@@ -78,6 +78,7 @@ import {
   deleteSesReceiptRule,
   reorderSesReceiptRuleSet,
   ensureSesS3BucketPolicy,
+  upgradeSesForwarderRuntime,
 } from './services/sesReceivingService.js';
 import {
   getIotWebhookOverview,
@@ -91,6 +92,23 @@ import {
   sendTestIotWebhook,
   decommissionIotSecurityWarning,
 } from './services/iotWebhookService.js';
+import {
+  loadCostOverview,
+  loadServiceCostDetails,
+  loadInvoices,
+  downloadInvoicePdf,
+} from './services/costService.js';
+import {
+  checkDomain,
+  listTldPrices,
+  listRegisteredDomains,
+  getDomainContactTemplate,
+  registerDomain,
+} from './services/domainTesterService.js';
+import {
+  loadNotifications,
+  loadNotificationDetail,
+} from './services/notificationsService.js';
 import { useKeyboardNavigation } from './hooks/useKeyboardNavigation.js';
 
 const EMPTY_ACCOUNT_FORM = {
@@ -240,6 +258,52 @@ const CLI = () => {
   const [showCreateRuleSetForm, setShowCreateRuleSetForm] = useState(false);
   const [newRuleSetName, setNewRuleSetName] = useState('');
 
+  // AWS Cost & Invoices state
+  const [costTab, setCostTab] = useState('details'); // 'details' | 'invoices'
+  const [costPeriod, setCostPeriod] = useState('mtd');
+  const [costGroupBy, setCostGroupBy] = useState('SERVICE');
+  const [costOverview, setCostOverview] = useState(null);
+  const [invoicesOverview, setInvoicesOverview] = useState(null);
+  const [costWarning, setCostWarning] = useState(null);
+  const [invoicesWarning, setInvoicesWarning] = useState(null);
+  const [selectedCostIndex, setSelectedCostIndex] = useState(0);
+  const [costServiceDetail, setCostServiceDetail] = useState(null);
+  const [showInvoiceDownloadForm, setShowInvoiceDownloadForm] = useState(false);
+  const [invoiceDownloadTarget, setInvoiceDownloadTarget] = useState(null);
+  const [invoiceDownloadPath, setInvoiceDownloadPath] = useState('');
+
+  // Domain Tester & Registrar state
+  const [domainTab, setDomainTab] = useState('check'); // 'check' | 'pricing' | 'owned'
+  const [domainQuery, setDomainQuery] = useState('');
+  const [onlyAvailableDomains, setOnlyAvailableDomains] = useState(false);
+  const [domainCheckResult, setDomainCheckResult] = useState(null);
+  const [tldPrices, setTldPrices] = useState([]);
+  const [ownedDomainsOverview, setOwnedDomainsOverview] = useState(null);
+  const [selectedDomainIndex, setSelectedDomainIndex] = useState(0);
+  const [showDomainSearchForm, setShowDomainSearchForm] = useState(false);
+  const [buyDomainTarget, setBuyDomainTarget] = useState(null);
+  const [buyDomainFormData, setBuyDomainFormData] = useState({
+    durationInYears: '1',
+    firstName: '',
+    lastName: '',
+    contactType: 'PERSON',
+    organizationName: '',
+    email: '',
+    phoneNumber: '',
+    addressLine1: '',
+    addressLine2: '',
+    city: '',
+    state: '',
+    zipCode: '',
+    countryCode: 'US',
+  });
+
+  // AWS Account Notifications state
+  const [notificationsOverview, setNotificationsOverview] = useState(null);
+  const [notificationsFilter, setNotificationsFilter] = useState('all'); // 'all' | 'managed' | 'attention'
+  const [selectedNotificationIndex, setSelectedNotificationIndex] = useState(0);
+  const [notificationDetail, setNotificationDetail] = useState(null);
+
   // Shared state
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -274,6 +338,27 @@ const CLI = () => {
   useEffect(() => {
     if (selectedAccount && screen === 's3-buckets' && selectedResource?.id === 's3') {
       loadBucketsAndHandleError(selectedAccount);
+    }
+  }, [selectedAccount, screen, selectedResource]);
+
+  // Load AWS Cost & Invoices when entering cost screen
+  useEffect(() => {
+    if (selectedAccount && screen === 'cost' && selectedResource?.id === 'cost') {
+      loadCostAndInvoices(selectedAccount, costPeriod, costGroupBy);
+    }
+  }, [selectedAccount, screen, selectedResource]);
+
+  // Load Registered Domains when entering domain-tester screen
+  useEffect(() => {
+    if (selectedAccount && screen === 'domain-tester' && selectedResource?.id === 'domain-tester') {
+      loadOwnedDomainsQuietly(selectedAccount);
+    }
+  }, [selectedAccount, screen, selectedResource]);
+
+  // Load Account Notifications when entering notifications screen
+  useEffect(() => {
+    if (selectedAccount && screen === 'notifications' && selectedResource?.id === 'notifications') {
+      loadNotificationsAndHandleError(selectedAccount);
     }
   }, [selectedAccount, screen, selectedResource]);
 
@@ -2058,6 +2143,267 @@ const CLI = () => {
     }
   };
 
+  // AWS Cost & Invoices handlers
+  const COST_PERIODS = ['mtd', 'last-month', '3m', '6m', '12m'];
+  const COST_GROUPS = ['SERVICE', 'REGION', 'USAGE_TYPE'];
+
+  const loadCostAndInvoices = async (account, periodVal = costPeriod, groupVal = costGroupBy, customStart = null, customEnd = null) => {
+    if (!account) return;
+    setLoading(true);
+    setError(null);
+    setCostWarning(null);
+    setInvoicesWarning(null);
+    try {
+      const [costRes, invRes] = await Promise.allSettled([
+        loadCostOverview(account, { period: periodVal, groupBy: groupVal, customStart, customEnd }),
+        loadInvoices(account),
+      ]);
+      if (costRes.status === 'fulfilled') {
+        setCostOverview(costRes.value);
+      } else {
+        setCostWarning(costRes.reason?.message || String(costRes.reason));
+      }
+      if (invRes.status === 'fulfilled') {
+        setInvoicesOverview(invRes.value);
+      } else {
+        setInvoicesWarning(invRes.reason?.message || String(invRes.reason));
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const openCostRowAction = async () => {
+    if (!selectedAccount) return;
+    if (costTab === 'details') {
+      const row = (costOverview?.groups || [])[selectedCostIndex];
+      if (!row || costGroupBy !== 'SERVICE' || !costOverview) return;
+      setLoading(true);
+      setError(null);
+      try {
+        const detail = await loadServiceCostDetails(
+          selectedAccount,
+          row.name,
+          costOverview.startDate,
+          costOverview.endDate
+        );
+        setCostServiceDetail(detail);
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        setLoading(false);
+      }
+    } else {
+      const inv = (invoicesOverview?.invoices || [])[selectedCostIndex];
+      if (!inv || !inv.billingYear || !inv.billingMonth) return;
+      const start = `${String(inv.billingYear).padStart(4, '0')}-${String(inv.billingMonth).padStart(2, '0')}-01`;
+      const ny = inv.billingMonth === 12 ? inv.billingYear + 1 : inv.billingYear;
+      const nm = inv.billingMonth === 12 ? 1 : inv.billingMonth + 1;
+      const end = `${String(ny).padStart(4, '0')}-${String(nm).padStart(2, '0')}-01`;
+      setCostTab('details');
+      setCostPeriod('custom');
+      setSelectedCostIndex(0);
+      await loadCostAndInvoices(selectedAccount, 'custom', 'SERVICE', start, end);
+    }
+  };
+
+  const openInvoiceDownloadPrompt = () => {
+    if (costTab !== 'invoices') return;
+    const inv = (invoicesOverview?.invoices || [])[selectedCostIndex];
+    if (!inv) return;
+    setError(null);
+    setStatusMessage(null);
+    setInvoiceDownloadTarget(inv);
+    setInvoiceDownloadPath(`./aws-invoice-${inv.billingPeriod}-${inv.invoiceId}.pdf`);
+    setShowInvoiceDownloadForm(true);
+  };
+
+  const submitInvoiceDownload = async () => {
+    if (!selectedAccount || !invoiceDownloadTarget) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await downloadInvoicePdf(
+        selectedAccount,
+        invoiceDownloadTarget.invoiceId,
+        invoiceDownloadPath
+      );
+      setShowInvoiceDownloadForm(false);
+      setInvoiceDownloadTarget(null);
+      setStatusMessage(`Downloaded invoice #${res.invoiceId} (${res.bytesWritten} bytes) to ${res.savedPath}`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Domain Tester & Registrar handlers
+  const loadOwnedDomainsQuietly = async (account, reportError = false) => {
+    if (!account) return;
+    setLoading(true);
+    try {
+      const data = await listRegisteredDomains(account);
+      setOwnedDomainsOverview(data);
+    } catch (err) {
+      if (reportError) setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadTldPricesList = async (account) => {
+    if (!account) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await listTldPrices(account);
+      setTldPrices(data);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const submitDomainSearch = async () => {
+    if (!selectedAccount) return;
+    setShowDomainSearchForm(false);
+    setLoading(true);
+    setError(null);
+    setStatusMessage(null);
+    try {
+      const res = await checkDomain(selectedAccount, domainQuery, {
+        includeSuggestions: true,
+        onlyAvailable: onlyAvailableDomains,
+        suggestionCount: 12,
+      });
+      setDomainCheckResult(res);
+      setDomainTab('check');
+      setSelectedDomainIndex(0);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const openBuySelectedDomain = () => {
+    if (domainTab !== 'check' || !domainCheckResult) return;
+    const rows = [
+      {
+        domainName: domainCheckResult.domainName,
+        tld: domainCheckResult.tld,
+        available: domainCheckResult.available,
+        registrationPrice: domainCheckResult.price?.registrationPrice ?? null,
+        currency: domainCheckResult.price?.currency || 'USD',
+      },
+      ...(domainCheckResult.suggestions || []),
+    ];
+    const target = rows[selectedDomainIndex];
+    if (!target) return;
+    if (!target.available) {
+      setError(`Domain "${target.domainName}" is not available for registration.`);
+      return;
+    }
+    setError(null);
+    setStatusMessage(null);
+    setBuyDomainTarget(target);
+  };
+
+  const prefillBuyContact = async (existingDomainName) => {
+    if (!selectedAccount || !existingDomainName) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const tpl = await getDomainContactTemplate(selectedAccount, existingDomainName);
+      setBuyDomainFormData((prev) => ({ ...prev, ...tpl }));
+      setStatusMessage(`Prefilled contact details from "${existingDomainName}".`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const submitBuyDomain = async () => {
+    if (!selectedAccount || !buyDomainTarget) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const years = Math.max(1, Math.min(10, Number.parseInt(String(buyDomainFormData.durationInYears || '1'), 10) || 1));
+      const maxPrice =
+        buyDomainTarget.registrationPrice !== null
+          ? Math.round(buyDomainTarget.registrationPrice * years * 100) / 100
+          : null;
+      const res = await registerDomain(selectedAccount, {
+        domainName: buyDomainTarget.domainName,
+        durationInYears: years,
+        autoRenew: true,
+        privacyProtect: true,
+        contact: buyDomainFormData,
+        maxPrice,
+        currency: buyDomainTarget.currency || 'USD',
+      });
+      setBuyDomainTarget(null);
+      setStatusMessage(res.message);
+      await loadOwnedDomainsQuietly(selectedAccount);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const getFilteredNotifications = () => {
+    const all = notificationsOverview?.notifications || [];
+    if (notificationsFilter === 'managed') return all.filter((n) => n.category === 'managed');
+    if (notificationsFilter === 'attention') {
+      return all.filter((n) => {
+        const st = String(n.eventStatus || '').toUpperCase();
+        const nt = String(n.notificationType || '').toUpperCase();
+        return st === 'UNHEALTHY' || nt === 'ALERT' || nt === 'WARNING';
+      });
+    }
+    return all;
+  };
+
+  const loadNotificationsAndHandleError = async (account) => {
+    if (!account) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await loadNotifications(account, 50);
+      setNotificationsOverview(data);
+      setSelectedNotificationIndex(0);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const openSelectedNotificationDetail = async () => {
+    if (!selectedAccount) return;
+    const item = getFilteredNotifications()[selectedNotificationIndex];
+    if (!item) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const detail = await loadNotificationDetail(
+        selectedAccount,
+        item.arn,
+        item.category,
+        item.hubRegion
+      );
+      setNotificationDetail(detail);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   // Determine which context we're in
   const getCurrentList = () => {
     if (screen === 'manage-accounts') return accounts;
@@ -2070,6 +2416,19 @@ const CLI = () => {
     if (screen === 'ec2-instances') return [...ec2Instances, ...elasticIps];
     if (screen === 'iot-webhooks') return iotOverview?.channels || [];
     if (screen === 'iot-keys') return iotDeviceKeys;
+    if (screen === 'cost') {
+      return costTab === 'details'
+        ? costOverview?.groups || []
+        : invoicesOverview?.invoices || [];
+    }
+    if (screen === 'domain-tester') {
+      if (domainTab === 'pricing') return tldPrices;
+      if (domainTab === 'owned') return ownedDomainsOverview?.domains || [];
+      return domainCheckResult
+        ? [domainCheckResult, ...(domainCheckResult.suggestions || [])]
+        : [];
+    }
+    if (screen === 'notifications') return getFilteredNotifications();
     if (screen === 'rules') return rules;
     return records;
   };
@@ -2085,6 +2444,9 @@ const CLI = () => {
     if (screen === 'ec2-instances') return selectedEc2Index;
     if (screen === 'iot-webhooks') return selectedIotChannelIndex;
     if (screen === 'iot-keys') return selectedIotKeyIndex;
+    if (screen === 'cost') return selectedCostIndex;
+    if (screen === 'domain-tester') return selectedDomainIndex;
+    if (screen === 'notifications') return selectedNotificationIndex;
     if (screen === 'rules') return selectedRuleIndex;
     return selectedRecordIndex;
   };
@@ -2290,6 +2652,76 @@ const CLI = () => {
         setIotConfirmAction('decommission');
       }
     },
+    handleCostTabSwitch: () => {
+      setCostTab((prev) => (prev === 'details' ? 'invoices' : 'details'));
+      setSelectedCostIndex(0);
+    },
+    handleCostCyclePeriod: () => {
+      const idx = COST_PERIODS.indexOf(costPeriod);
+      const next = COST_PERIODS[(idx + 1) % COST_PERIODS.length];
+      setCostPeriod(next);
+      setSelectedCostIndex(0);
+      loadCostAndInvoices(selectedAccount, next, costGroupBy);
+    },
+    handleCostCycleGroupBy: () => {
+      const idx = COST_GROUPS.indexOf(costGroupBy);
+      const next = COST_GROUPS[(idx + 1) % COST_GROUPS.length];
+      setCostGroupBy(next);
+      setSelectedCostIndex(0);
+      loadCostAndInvoices(selectedAccount, costPeriod, next);
+    },
+    handleCostRefresh: () => {
+      loadCostAndInvoices(selectedAccount, costPeriod, costGroupBy);
+    },
+    handleCostSelectRow: () => {
+      openCostRowAction();
+    },
+    handleCostDownloadInvoice: () => {
+      openInvoiceDownloadPrompt();
+    },
+    handleDomainTabSwitch: () => {
+      const order = ['check', 'pricing', 'owned'];
+      const next = order[(order.indexOf(domainTab) + 1) % order.length];
+      setDomainTab(next);
+      setSelectedDomainIndex(0);
+      if (next === 'pricing' && tldPrices.length === 0) {
+        loadTldPricesList(selectedAccount);
+      } else if (next === 'owned' && !ownedDomainsOverview) {
+        loadOwnedDomainsQuietly(selectedAccount, true);
+      }
+    },
+    handleDomainOpenSearch: () => {
+      setError(null);
+      setStatusMessage(null);
+      setShowDomainSearchForm(true);
+    },
+    handleDomainToggleOnlyAvail: () => {
+      setOnlyAvailableDomains((prev) => !prev);
+    },
+    handleDomainOpenBuy: () => {
+      openBuySelectedDomain();
+    },
+    handleDomainRefresh: () => {
+      if (domainTab === 'pricing') {
+        loadTldPricesList(selectedAccount);
+      } else if (domainTab === 'owned') {
+        loadOwnedDomainsQuietly(selectedAccount, true);
+      } else if (domainQuery.trim()) {
+        submitDomainSearch();
+      }
+    },
+    handleNotificationsOpenDetail: () => {
+      openSelectedNotificationDetail();
+    },
+    handleNotificationsCycleFilter: () => {
+      const order = ['all', 'managed', 'attention'];
+      const next = order[(order.indexOf(notificationsFilter) + 1) % order.length];
+      setNotificationsFilter(next);
+      setSelectedNotificationIndex(0);
+    },
+    handleNotificationsRefresh: () => {
+      loadNotificationsAndHandleError(selectedAccount);
+    },
     handleManageSesKeys: () => {
       if (screen === 'ses-identities') {
         const target = sesIdentities[selectedSesIndex];
@@ -2325,6 +2757,27 @@ const CLI = () => {
     handleToggleSesRule: () => {
       if (screen === 'ses-receiving') {
         toggleSelectedSesRule();
+      }
+    },
+    handleUpgradeSesForwarder: async () => {
+      if (screen !== 'ses-receiving' || !selectedAccount || !selectedSesRuleSet) return;
+      const rule = sesReceiptRules[selectedReceivingIndex];
+      const fnName = rule?.forwardAction?.functionName;
+      if (!fnName) {
+        setError('Selected rule has no managed Lambda forwarder to upgrade.');
+        return;
+      }
+      setLoading(true);
+      setError(null);
+      setStatusMessage(null);
+      try {
+        const msg = await upgradeSesForwarderRuntime(selectedAccount, fnName);
+        setStatusMessage(msg);
+        await loadSesReceivingAndHandleError(selectedAccount, selectedSesRuleSet.name);
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        setLoading(false);
       }
     },
     handleMoveSesRuleUp: () => {
@@ -2505,6 +2958,12 @@ const CLI = () => {
         setSelectedIotChannelIndex((prev) => Math.max(0, prev - 1));
       } else if (screen === 'iot-keys') {
         setSelectedIotKeyIndex((prev) => Math.max(0, prev - 1));
+      } else if (screen === 'cost') {
+        setSelectedCostIndex((prev) => Math.max(0, prev - 1));
+      } else if (screen === 'domain-tester') {
+        setSelectedDomainIndex((prev) => Math.max(0, prev - 1));
+      } else if (screen === 'notifications') {
+        setSelectedNotificationIndex((prev) => Math.max(0, prev - 1));
       } else if (screen === 'rules') {
         setSelectedRuleIndex(prev => Math.max(0, prev - 1));
       } else {
@@ -2534,6 +2993,25 @@ const CLI = () => {
         setSelectedIotChannelIndex((prev) => Math.min(Math.max(0, total - 1), prev + 1));
       } else if (screen === 'iot-keys') {
         setSelectedIotKeyIndex((prev) => Math.min(Math.max(0, iotDeviceKeys.length - 1), prev + 1));
+      } else if (screen === 'cost') {
+        const total =
+          costTab === 'details'
+            ? (costOverview?.groups || []).length
+            : (invoicesOverview?.invoices || []).length;
+        setSelectedCostIndex((prev) => Math.min(Math.max(0, total - 1), prev + 1));
+      } else if (screen === 'domain-tester') {
+        const total =
+          domainTab === 'pricing'
+            ? tldPrices.length
+            : domainTab === 'owned'
+              ? (ownedDomainsOverview?.domains || []).length
+              : domainCheckResult
+                ? 1 + (domainCheckResult.suggestions || []).length
+                : 0;
+        setSelectedDomainIndex((prev) => Math.min(Math.max(0, total - 1), prev + 1));
+      } else if (screen === 'notifications') {
+        const total = getFilteredNotifications().length;
+        setSelectedNotificationIndex((prev) => Math.min(Math.max(0, total - 1), prev + 1));
       } else if (screen === 'rules') {
         setSelectedRuleIndex(prev => Math.min(rules.length - 1, prev + 1));
       } else {
@@ -2547,6 +3025,17 @@ const CLI = () => {
         setCreatedSesKeyResult(null);
       } else if (createdIotKeyResult) {
         setCreatedIotKeyResult(null);
+      } else if (costServiceDetail) {
+        setCostServiceDetail(null);
+      } else if (showInvoiceDownloadForm) {
+        setShowInvoiceDownloadForm(false);
+        setInvoiceDownloadTarget(null);
+      } else if (showDomainSearchForm) {
+        setShowDomainSearchForm(false);
+      } else if (buyDomainTarget) {
+        setBuyDomainTarget(null);
+      } else if (notificationDetail) {
+        setNotificationDetail(null);
       } else if (showAddIotChannel) {
         setShowAddIotChannel(false);
         setError(null);
@@ -2682,6 +3171,35 @@ const CLI = () => {
         setCreatedIotKeyResult(null);
         setStatusMessage(null);
         setError(null);
+      } else if (screen === 'cost') {
+        setScreen('account');
+        setSelectedAccount(null);
+        setCostOverview(null);
+        setInvoicesOverview(null);
+        setCostServiceDetail(null);
+        setShowInvoiceDownloadForm(false);
+        setSelectedCostIndex(0);
+        setStatusMessage(null);
+        setError(null);
+      } else if (screen === 'domain-tester') {
+        setScreen('account');
+        setSelectedAccount(null);
+        setDomainCheckResult(null);
+        setTldPrices([]);
+        setOwnedDomainsOverview(null);
+        setBuyDomainTarget(null);
+        setShowDomainSearchForm(false);
+        setSelectedDomainIndex(0);
+        setStatusMessage(null);
+        setError(null);
+      } else if (screen === 'notifications') {
+        setScreen('account');
+        setSelectedAccount(null);
+        setNotificationsOverview(null);
+        setNotificationDetail(null);
+        setSelectedNotificationIndex(0);
+        setStatusMessage(null);
+        setError(null);
       } else if (screen === 'records' || screen === 'rules') {
         if (screen === 'records') {
           setScreen('zone');
@@ -2734,7 +3252,12 @@ const CLI = () => {
       Boolean(createdSesKeyResult) ||
       Boolean(createdIotKeyResult) ||
       showAddIotChannel ||
-      showAddIotKey,
+      showAddIotKey ||
+      Boolean(costServiceDetail) ||
+      showInvoiceDownloadForm ||
+      showDomainSearchForm ||
+      Boolean(buyDomainTarget) ||
+      Boolean(notificationDetail),
     showDeleteConfirm:
       showDeleteConfirm ||
       Boolean(keyConfirmAction) ||
@@ -2920,6 +3443,47 @@ const CLI = () => {
       createdIotKeyResult={createdIotKeyResult}
       dismissCreatedIotKeyResult={() => setCreatedIotKeyResult(null)}
       sendLiveTestWebhook={sendLiveTestWebhook}
+      costTab={costTab}
+      costPeriod={costPeriod}
+      costGroupBy={costGroupBy}
+      costOverview={costOverview}
+      invoicesOverview={invoicesOverview}
+      costWarning={costWarning}
+      invoicesWarning={invoicesWarning}
+      selectedCostIndex={selectedCostIndex}
+      costServiceDetail={costServiceDetail}
+      closeCostServiceDetail={() => setCostServiceDetail(null)}
+      showInvoiceDownloadForm={showInvoiceDownloadForm}
+      invoiceDownloadTarget={invoiceDownloadTarget}
+      invoiceDownloadPath={invoiceDownloadPath}
+      setInvoiceDownloadPath={setInvoiceDownloadPath}
+      submitInvoiceDownload={submitInvoiceDownload}
+      cancelInvoiceDownload={() => {
+        setShowInvoiceDownloadForm(false);
+        setInvoiceDownloadTarget(null);
+      }}
+      domainTab={domainTab}
+      domainQuery={domainQuery}
+      setDomainQuery={setDomainQuery}
+      onlyAvailableDomains={onlyAvailableDomains}
+      domainCheckResult={domainCheckResult}
+      tldPrices={tldPrices}
+      ownedDomainsOverview={ownedDomainsOverview}
+      selectedDomainIndex={selectedDomainIndex}
+      showDomainSearchForm={showDomainSearchForm}
+      submitDomainSearch={submitDomainSearch}
+      cancelDomainSearch={() => setShowDomainSearchForm(false)}
+      buyDomainTarget={buyDomainTarget}
+      buyDomainFormData={buyDomainFormData}
+      setBuyDomainFormData={setBuyDomainFormData}
+      prefillBuyContact={prefillBuyContact}
+      submitBuyDomain={submitBuyDomain}
+      cancelBuyDomain={() => setBuyDomainTarget(null)}
+      notificationsOverview={notificationsOverview}
+      notificationsFilter={notificationsFilter}
+      selectedNotificationIndex={selectedNotificationIndex}
+      notificationDetail={notificationDetail}
+      closeNotificationDetail={() => setNotificationDetail(null)}
     />
   );
 };
